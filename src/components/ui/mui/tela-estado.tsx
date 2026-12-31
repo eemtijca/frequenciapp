@@ -297,7 +297,7 @@ export function AlertaCompacto({
             rotulo="Fechar"
             variante="texto"
             tamanho="pequeno"
-            icone={<Simbolo nome="close" tamanho={18} />}
+            icone={<Simbolo nome="close" />}
             onClick={onFechar}
           />
         ) : undefined

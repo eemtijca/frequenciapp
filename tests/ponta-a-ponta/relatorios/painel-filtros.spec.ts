@@ -465,7 +465,9 @@ test.describe("infrequência do dia", () => {
 
     estado = "falta";
     await page.getByRole("button", { name: "Dia seguinte", exact: true }).click();
-    await expect(page.locator("#dia-painel")).toContainText(dias[1].split("-").reverse().join("/"));
+    await expect(page.locator("#dia-painel")).toHaveAccessibleName(
+      new RegExp(dias[1].split("-").reverse().join("/")),
+    );
     await expect(resumo.getByText("33,3%", { exact: true })).toBeVisible();
     await expect(barra).toHaveAttribute("aria-valuenow", "33");
     await expect(barra).toHaveAttribute("aria-valuetext", /33,3% de infrequência, acima do limite/);
@@ -495,7 +497,9 @@ test.describe("infrequência do dia", () => {
 
     estado = "presenca";
     await page.getByRole("button", { name: "Dia seguinte", exact: true }).click();
-    await expect(page.locator("#dia-painel")).toContainText(dias[2].split("-").reverse().join("/"));
+    await expect(page.locator("#dia-painel")).toHaveAccessibleName(
+      new RegExp(dias[2].split("-").reverse().join("/")),
+    );
     await expect(resumo.getByText("0%", { exact: true })).toBeVisible();
     await expect(resumo.getByText("Sem dados", { exact: true })).toHaveCount(0);
     await expect(barra).toHaveAttribute("aria-valuenow", "0");
@@ -507,7 +511,9 @@ test.describe("infrequência do dia", () => {
 
     estado = "feriado";
     await page.getByRole("button", { name: "Dia seguinte", exact: true }).click();
-    await expect(page.locator("#dia-painel")).toContainText(dias[3].split("-").reverse().join("/"));
+    await expect(page.locator("#dia-painel")).toHaveAccessibleName(
+      new RegExp(dias[3].split("-").reverse().join("/")),
+    );
     await expect(resumo.getByText(nomeFeriado, { exact: true })).toBeVisible();
     const cobertura = page.getByRole("group", { name: "Cobertura do dia" });
     await expect(cobertura.getByText(nomeFeriado, { exact: true })).toBeVisible();

@@ -522,7 +522,7 @@ interface MedidaControle {
   fundo: string;
 }
 
-/** Mede a caixa visível e o alvo de toque real, que o MUI expande com ::after. */
+/** Mede a caixa visível e o alvo de toque real, expandido com ::after. */
 async function medirControle(botao: Locator): Promise<MedidaControle> {
   return botao.evaluate((el) => {
     const caixa = el.getBoundingClientRect();
@@ -550,21 +550,13 @@ async function medirControle(botao: Locator): Promise<MedidaControle> {
   });
 }
 
-/**
- * Confere o desenho MUI atual: alvo de 48 dp quando o MUI o expande com ::after,
- * raio de 8 px e fio de 1 px. O gatilho do seletor de período é um campo e fica
- * com a altura visível do próprio controle.
- */
+/** Confere a forma da ADR-113: pílula de 44 px, fio de 1 px e alvo de toque de 48 dp. */
 function conferirMedidaControle(medida: MedidaControle) {
-  const alvoExpandido =
-    medida.alvoLargura > medida.width + 0.01 || medida.alvoAltura > medida.height + 0.01;
-  if (alvoExpandido) {
-    expect(medida.alvoLargura).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque - 0.01);
-    expect(medida.alvoAltura).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque - 0.01);
-  }
-  expect(medida.width).toBeGreaterThanOrEqual(TOKENS_LAYOUT.botao.pequeno - 0.01);
-  expect(medida.height).toBeGreaterThanOrEqual(TOKENS_LAYOUT.botao.pequeno - 0.01);
-  expect(medida.raio).toBe(`${TOKENS_LAYOUT.campo.raio}px`);
+  expect(medida.alvoLargura).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque - 0.01);
+  expect(medida.alvoAltura).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque - 0.01);
+  expect(medida.width).toBeGreaterThanOrEqual(TOKENS_LAYOUT.controle.medio - 0.01);
+  expect(medida.height).toBeCloseTo(TOKENS_LAYOUT.controle.medio, 1);
+  expect(Number.parseFloat(medida.raio)).toBeGreaterThanOrEqual(medida.height / 2);
   for (const borda of medida.bordas) expect(borda).toBe("1px");
   expect(medida.corBorda).not.toBe("rgba(0, 0, 0, 0)");
 }
@@ -618,7 +610,7 @@ async function conferirContrasteDoControle(controle: Locator) {
   expect(Math.min(...contrastes)).toBeGreaterThanOrEqual(4.5);
 }
 
-it("no painel claro a navegação usa o desenho MUI com fio sutil", async () => {
+it("no painel claro a navegação usa a forma comum dos controles", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
     await page.route("**/api/**", (route) =>
@@ -647,7 +639,7 @@ it("no painel claro a navegação usa o desenho MUI com fio sutil", async () => 
 
 // As demais visões usam o mesmo padrão, mas cada uma monta a sua própria navegação.
 it.each(["parcial", "entradas", "saidas"])(
-  "aplica o desenho MUI com fio sutil à navegação da tela %s",
+  "aplica a forma comum dos controles à navegação da tela %s",
   async (tela) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     try {
@@ -723,7 +715,7 @@ it("foco de teclado no seletor claro tem contorno com contraste contra a superf�
     });
     expect(foco.visible).toBe(true);
     expect(foco.style).toBe("solid");
-    expect(foco.width).toBe(TOKENS_LAYOUT.campo.foco);
+    expect(foco.width).toBe(TOKENS_LAYOUT.controle.foco);
     expect(foco.contrast).toBeGreaterThanOrEqual(3);
   } finally {
     await page.close();
@@ -832,7 +824,7 @@ for (const largura of [320, 390, 1280]) {
   }
 }
 
-it("outros controles mantêm suas superfícies e o seletor mensal usa fio sutil", async () => {
+it("outros controles mantêm suas superfícies e o seletor mensal usa a forma comum", async () => {
   const page = await browser.newPage();
   try {
     await page.goto(`${url}?tela=outros&tema=light`);
@@ -1019,7 +1011,7 @@ async function simularEstatisticasDiretor(page: Page) {
 
 // Componentes de produção com navegação mensal.
 it.each(["por-aluno", "resumo", "historico", "diretor"])(
-  "trio mensal de %s usa superfície com fio sutil no tema claro",
+  "trio mensal de %s usa a forma comum dos controles no tema claro",
   async (tela) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     try {
@@ -1170,11 +1162,8 @@ for (const tela of ["por-aluno", "resumo", "historico", "diretor"]) {
           expect(await periodo.getAttribute("aria-label")).not.toBe(antes);
           expect(await seguinte.isEnabled()).toBe(true);
           if (tela === "historico") {
-            const reset = page.getByRole("button", { name: "Voltar para este mês" });
-            expect(
-              await reset.evaluate((el) => Boolean(el.closest('[aria-haspopup="dialog"]'))),
-            ).toBe(false);
-            await reset.click();
+            await periodo.click();
+            await page.getByRole("button", { name: "Este mês", exact: true }).click();
             expect(await periodo.getAttribute("aria-label")).toBe(antes);
             await anterior.press("Space");
           }

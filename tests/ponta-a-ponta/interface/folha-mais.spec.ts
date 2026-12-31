@@ -61,7 +61,7 @@ test.describe("folha Mais", () => {
           // Anel do tema com 2 px; em cores forçadas, o do sistema com 3 px.
           await expect(abrir).toHaveCSS(
             "outline-width",
-            forcedColors === "active" ? "3px" : `${TOKENS_LAYOUT.campo.foco}px`,
+            forcedColors === "active" ? "3px" : `${TOKENS_LAYOUT.controle.foco}px`,
           );
         } else {
           await expect.poll(indicadores).toEqual(semFoco);
@@ -106,7 +106,7 @@ test.describe("folha Mais", () => {
       await expect(atualizar).toHaveCSS("outline-style", "solid");
       await expect(atualizar).toHaveCSS(
         "outline-width",
-        forcedColors === "active" ? "3px" : `${TOKENS_LAYOUT.campo.foco}px`,
+        forcedColors === "active" ? "3px" : `${TOKENS_LAYOUT.controle.foco}px`,
       );
 
       await acionar(abrir);

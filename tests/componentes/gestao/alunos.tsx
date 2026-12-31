@@ -25,12 +25,7 @@ createRoot(raiz).render(
         <AbaAlunos alunos={alunos} turmas={turmas} onMudanca={atualizar} />
       ) : (
         <ProvedorAtualizacao ativo="alunos" atualizadoEmInicial="2026-11-22T15:10:00Z">
-          <VistaAlunos
-            alunos={alunos}
-            turmas={turmas}
-            fuso="America/Fortaleza"
-            onAtualizar={atualizar}
-          />
+          <VistaAlunos alunos={alunos} turmas={turmas} onAtualizar={atualizar} />
         </ProvedorAtualizacao>
       )}
     </Box>

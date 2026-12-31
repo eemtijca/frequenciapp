@@ -5,7 +5,6 @@ import { useRef, type CSSProperties, type PointerEvent as EventoPonteiro } from 
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { CartaoGrafico, type CalcularBi, type ConfirmarExportacaoBi } from "./cartao-grafico";
 import type { GraficoBi, PontoBi } from "@/domain/bi-analise";
 import type { PainelBi } from "@/domain/bi-personalizacao";
@@ -13,7 +12,6 @@ import type { LinhaBi, RecursoBi } from "@/domain/bi";
 import type { RecorteBi } from "@/domain/bi-recortes";
 import { Simbolo } from "../ui/mui/simbolo";
 const LINHAS_VAZIAS: LinhaBi[] = [];
-const ALVO = { width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque } as const;
 export function GradePaineisBi({
   painel,
   onAlterar,
@@ -179,7 +177,7 @@ export function GradePaineisBi({
                   title="Arrastar ou usar as setas do teclado"
                   icone={<Simbolo nome="drag_indicator" />}
                   variante="texto"
-                  sx={{ ...ALVO, touchAction: "none", cursor: "grab" }}
+                  sx={{ touchAction: "none", cursor: "grab" }}
                   onPointerDown={(e) => iniciar(e, g, "mover")}
                   onPointerMove={acompanhar}
                   onPointerUp={(e) => terminar(e)}
@@ -200,7 +198,6 @@ export function GradePaineisBi({
                   icone={<Simbolo nome="arrow_upward" />}
                   variante="texto"
                   disabled={!i}
-                  sx={ALVO}
                   onClick={() => mover(g.id, i - 1)}
                 />
                 <BotaoIcone
@@ -208,7 +205,6 @@ export function GradePaineisBi({
                   icone={<Simbolo nome="arrow_downward" />}
                   variante="texto"
                   disabled={i === painel.graficos.length - 1}
-                  sx={ALVO}
                   onClick={() => mover(g.id, i + 1)}
                 />
                 <BotaoIcone
@@ -216,7 +212,7 @@ export function GradePaineisBi({
                   title="Arrastar; setas alteram largura e altura"
                   icone={<Simbolo nome="open_in_full" />}
                   variante="texto"
-                  sx={{ ...ALVO, touchAction: "none", cursor: "nwse-resize" }}
+                  sx={{ touchAction: "none", cursor: "nwse-resize" }}
                   onPointerDown={(e) => iniciar(e, g, "tamanho")}
                   onPointerMove={acompanhar}
                   onPointerUp={(e) => terminar(e)}
@@ -234,12 +230,7 @@ export function GradePaineisBi({
                     }
                   }}
                 />
-                <Botao
-                  variante="principal"
-                  tamanho="pequeno"
-                  sx={{ height: 48 }}
-                  onClick={() => onEditar(g)}
-                >
+                <Botao variante="principal" onClick={() => onEditar(g)}>
                   Editar
                 </Botao>
                 <BotaoIcone
@@ -247,7 +238,6 @@ export function GradePaineisBi({
                   icone={<Simbolo nome="content_copy" />}
                   variante="texto"
                   disabled={painel.graficos.length >= 40}
-                  sx={ALVO}
                   onClick={() =>
                     onAlterar({
                       ...painel,
@@ -266,7 +256,6 @@ export function GradePaineisBi({
                   rotulo={`Excluir ${g.titulo}`}
                   icone={<Simbolo nome="delete" />}
                   variante="destrutivo"
-                  sx={ALVO}
                   onClick={() =>
                     onAlterar({
                       ...painel,

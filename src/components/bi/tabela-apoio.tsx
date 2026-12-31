@@ -19,17 +19,7 @@ import { csvBi, textoBi } from "@/domain/bi-analise";
 import { baixarBi } from "@/lib/bi-exportacao";
 import { paginaTabelaBi } from "@/lib/bi-visualizacao";
 import type { ConfirmarExportacaoBi } from "./cartao-grafico";
-const APENAS_LEITOR = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
+import { somenteLeitor } from "@/theme/sistema";
 export function TabelaApoioBi({
   recurso,
   linhas,
@@ -80,8 +70,6 @@ export function TabelaApoioBi({
           />
           <Botao
             variante="contorno"
-            tamanho="pequeno"
-            sx={{ height: 48 }}
             onClick={() =>
               confirmar(() =>
                 baixarBi(
@@ -117,7 +105,7 @@ export function TabelaApoioBi({
               "@media print": { tableLayout: "fixed" },
             }}
           >
-            <Box component="caption" sx={APENAS_LEITOR}>
+            <Box component="caption" sx={somenteLeitor}>
               Dados escolares de apoio
             </Box>
             <TableHead>
@@ -138,16 +126,12 @@ export function TabelaApoioBi({
                   >
                     <Botao
                       variante="texto"
-                      tamanho="pequeno"
                       aria-label={`Ordenar por ${c}`}
                       onClick={() => {
                         setOrdem(c);
                         setDesc(ordem === c ? !desc : false);
                       }}
                       sx={{
-                        minHeight: 44,
-                        height: "auto",
-                        p: 0,
                         justifyContent: "flex-start",
                         fontWeight: 600,
                         color: "text.primary",
@@ -191,13 +175,7 @@ export function TabelaApoioBi({
             "@media print": { display: "none" },
           }}
         >
-          <Botao
-            variante="principal"
-            tamanho="pequeno"
-            sx={{ height: 48 }}
-            disabled={!atual}
-            onClick={() => setPagina(atual - 1)}
-          >
+          <Botao variante="principal" disabled={!atual} onClick={() => setPagina(atual - 1)}>
             Anterior
           </Botao>
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -206,8 +184,6 @@ export function TabelaApoioBi({
           </Typography>
           <Botao
             variante="principal"
-            tamanho="pequeno"
-            sx={{ height: 48 }}
             disabled={(atual + 1) * 50 >= filtradas.length}
             onClick={() => setPagina(atual + 1)}
           >

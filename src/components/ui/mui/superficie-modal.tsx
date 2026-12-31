@@ -19,7 +19,8 @@ interface Props extends OpcoesDialogoNativo {
   alerta?: boolean;
   ocupado?: boolean;
   fecharNoVeu?: boolean;
-  formato?: "central" | "tela-cheia" | "folha";
+  /** No celular, ocupa a tela inteira, como nos formulários longos. */
+  telaCheiaNoCelular?: boolean;
   sx?: SxProps<Theme>;
 }
 
@@ -33,7 +34,7 @@ export function SuperficieModal({
   alerta = false,
   ocupado = false,
   fecharNoVeu = true,
-  formato = "central",
+  telaCheiaNoCelular = false,
   sx,
   ...opcoes
 }: Props) {
@@ -56,8 +57,6 @@ export function SuperficieModal({
   }, [aberto, posicionar, ref]);
   if (!montado) return null;
 
-  const folha = formato === "folha";
-  const cheia = formato === "tela-cheia";
   const fase = visivel ? movimento.entrada : movimento.saida;
   const duracao = animado ? fase.duracao : "0ms";
   return (
@@ -87,13 +86,13 @@ export function SuperficieModal({
           position: "fixed",
           inset: 0,
           p: 0,
-          width: folha || cheia ? "100%" : "calc(100% - 32px)",
-          maxWidth: folha || cheia ? "none" : `${TOKENS_LAYOUT.dialogo.larguraMaxima}px`,
+          width: "calc(100% - 24px)",
+          maxWidth: `${TOKENS_LAYOUT.dialogo.larguraMaxima}px`,
           // Com inset 0, "auto" esticaria o diálogo até a altura da janela; o conteúdo define a altura.
-          height: cheia ? "100%" : "fit-content",
-          maxHeight: cheia ? "100dvh" : folha ? "92dvh" : "calc(100dvh - 32px)",
-          border: cheia ? 0 : `1px solid ${cor.contornoVariante}`,
-          borderRadius: cheia ? 0 : folha ? `${raio.xl} ${raio.xl} 0 0` : raio.xl,
+          height: "fit-content",
+          maxHeight: "calc(100dvh - 48px)",
+          border: `1px solid ${cor.contornoVariante}`,
+          borderRadius: raio.xl,
           bgcolor: cor.fundoCartao,
           color: cor.naSuperficie,
           opacity: visivel ? 1 : 0,
@@ -104,8 +103,11 @@ export function SuperficieModal({
           "&[open]": {
             display: "flex",
             flexDirection: "column",
-            // A margem do Stack que abriga o diálogo não pode mover a camada modal.
-            margin: posicionar ? 0 : folha ? "auto 0 0" : "auto",
+            // Perto do polegar no celular e no centro da tela a partir de 768 px. A margem do
+            // Stack que abriga o diálogo não pode mover a camada modal.
+            margin: posicionar
+              ? 0
+              : { xs: "auto auto max(12px, env(safe-area-inset-bottom, 0px))", md: "auto" },
           },
           "&::backdrop": {
             overflow: "hidden",
@@ -117,6 +119,18 @@ export function SuperficieModal({
             "&::backdrop": { backgroundColor: visivel ? "rgb(11 15 12 / 0.75)" : "transparent" },
           },
         },
+        telaCheiaNoCelular &&
+          ((tema) => ({
+            [tema.breakpoints.down("sm")]: {
+              width: "100%",
+              maxWidth: "none",
+              height: "100%",
+              maxHeight: "100dvh",
+              border: 0,
+              borderRadius: 0,
+              "&[open]": { margin: 0 },
+            },
+          })),
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
     >

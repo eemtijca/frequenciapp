@@ -260,7 +260,12 @@ export default function SecaoChavesBi({
             Chaves acessam dados pessoais. Compartilhe apenas com a equipe autorizada.
           </Typography>
         </Stack>
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ flexWrap: "wrap" }}>
+        <Stack
+          direction={{ xs: "column", sm: "row" }}
+          spacing={1}
+          useFlexGap
+          sx={{ flexWrap: "wrap" }}
+        >
           <Box sx={{ flex: 1, minWidth: { sm: 200 } }}>
             <CampoTexto
               id="config-bi-busca"
@@ -300,6 +305,7 @@ export default function SecaoChavesBi({
               <Stack
                 direction="row"
                 spacing={1}
+                useFlexGap
                 sx={{ flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}
               >
                 <Typography
@@ -309,7 +315,7 @@ export default function SecaoChavesBi({
                 >
                   {c.rotulo}
                 </Typography>
-                <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
                   <Selo>{c.estado}</Selo>
                   {nova ? <Selo>Nova</Selo> : null}
                   {c.rotacionar ? <Selo tom="atencao">Substituir ao salvar</Selo> : null}
@@ -321,7 +327,7 @@ export default function SecaoChavesBi({
               >
                 {resumoDoEscopo(c.escopo)}
               </Typography>
-              <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
                 <Selo>{c.usos} consultas</Selo>
                 <Selo>
                   {c.expiraEm
@@ -392,7 +398,7 @@ export default function SecaoChavesBi({
                 </Box>
               </Acordeao>
               {acionavel ? (
-                <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
                   <Botao
                     variante="contorno"
                     tamanho="pequeno"
@@ -465,10 +471,32 @@ export default function SecaoChavesBi({
                 ? "Remove do rascunho as chaves revogadas e expiradas. A auditoria permanece."
                 : "O acesso será encerrado ao salvar. Dados já baixados não podem ser apagados remotamente."
         }
-        tamanho="grande"
+        telaCheiaNoCelular
+        acoes={
+          <>
+            <Botao
+              variante="suave"
+              onClick={() => {
+                setAcao(null);
+                setChave(null);
+              }}
+            >
+              Cancelar
+            </Botao>
+            <Botao
+              type="submit"
+              form="form-chave-bi"
+              variante="principal"
+              icone={<Simbolo nome="check" />}
+            >
+              Aplicar ao rascunho
+            </Botao>
+          </>
+        }
       >
         <Box
           component="form"
+          id="form-chave-bi"
           onSubmit={(evento) => {
             evento.preventDefault();
             confirmar();
@@ -702,21 +730,6 @@ export default function SecaoChavesBi({
           {erro ? (
             <AlertaCompacto variante="dados_invalidos" descricao={erro} tamanho="linha" />
           ) : null}
-          <Stack direction="row" spacing={2} sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Botao
-              type="button"
-              variante="contorno"
-              onClick={() => {
-                setAcao(null);
-                setChave(null);
-              }}
-            >
-              Cancelar
-            </Botao>
-            <Botao type="submit" variante="principal" icone={<Simbolo nome="check" />}>
-              Aplicar ao rascunho
-            </Botao>
-          </Stack>
         </Box>
       </Dialogo>
     </SecaoConfiguracao>

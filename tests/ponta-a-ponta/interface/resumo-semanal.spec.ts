@@ -31,7 +31,7 @@ test("o Painel abre a semana escolhida com a Visão geral aberta e as demais se�
   await expect(resumo).toContainText(
     `${rotuloDataCurta(semana[0] ?? "")} a ${rotuloDataCurta(semana[5] ?? "")}`,
   );
-  await expect(resumo.getByText(/Atualizado em \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}/)).toBeVisible();
+  await expect(resumo.getByText(/^Atualizado às \d{2}:\d{2}$/)).toBeVisible();
   await expect(resumo).toHaveAttribute("aria-busy", "false");
   await expect(
     page.getByRole("region", { name: "Painel de frequência", exact: true }),
@@ -69,7 +69,7 @@ test("o cabeçalho do resumo cabe no celular sem cortar o selo", async ({ page }
   const cabecalho = resumo.locator("header");
   const selo = cabecalho.getByText("Somente leitura", { exact: true });
   await expect(selo).toBeVisible();
-  const atualizado = cabecalho.getByText(/Atualizado em \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}/);
+  const atualizado = cabecalho.getByText(/^Atualizado às \d{2}:\d{2}$/);
   await expect(atualizado).toBeVisible();
   expect(
     await atualizado.evaluate((elemento) => {
@@ -96,7 +96,7 @@ test("o resumo se atualiza em silêncio e preserva a seção aberta", async ({ p
   await page.addInitScript(() => {
     const original = window.setInterval.bind(window);
     window.setInterval = ((handler: TimerHandler, timeout = 0, ...args: unknown[]) =>
-      original(handler, timeout >= 120_000 ? 200 : timeout, ...args)) as typeof window.setInterval;
+      original(handler, timeout >= 60_000 ? 200 : timeout, ...args)) as typeof window.setInterval;
   });
   let cargas = 0;
   page.on("request", (requisicao) => {

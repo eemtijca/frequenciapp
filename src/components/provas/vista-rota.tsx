@@ -40,7 +40,6 @@ import { Interruptor } from "@/components/ui/mui/interruptor";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { DialogoLocalDoAluno } from "@/components/provas/dialogo-local-aluno";
 import { DialogoMapaLocal } from "@/components/provas/dialogo-mapa-local";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
 
 const MapaDaRota = lazy(() => import("@/components/provas/mapa-da-rota"));
@@ -382,7 +381,6 @@ export function VistaRota({
           disabled={!servicos.enderecos || texto.trim().length < 3 || buscando}
           carregando={buscando}
           onClick={() => void buscar()}
-          sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
         >
           Buscar endereço
         </Botao>
@@ -390,7 +388,6 @@ export function VistaRota({
           variante="contorno"
           icone={<Simbolo nome="location_on" />}
           onClick={() => setMapaAberto(true)}
-          sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
         >
           Ajustar no mapa
         </Botao>
@@ -400,7 +397,6 @@ export function VistaRota({
           disabled={lendoGps}
           carregando={lendoGps}
           onClick={() => void usarGps()}
-          sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
         >
           Usar a posição do aparelho
         </Botao>
@@ -427,7 +423,6 @@ export function VistaRota({
                   setLugares([]);
                 }}
                 sx={{
-                  minHeight: TOKENS_LAYOUT.alvoToque,
                   justifyContent: "flex-start",
                   textAlign: "left",
                 }}
@@ -458,7 +453,7 @@ export function VistaRota({
         disabled={!ponto || calculando}
         carregando={calculando}
         onClick={() => void pedirCalculo()}
-        sx={{ minHeight: TOKENS_LAYOUT.alvoToque, alignSelf: "flex-start" }}
+        sx={{ alignSelf: "flex-start" }}
       >
         Calcular melhor rota
       </Botao>
@@ -507,18 +502,11 @@ export function VistaRota({
             disabled={!calculo || salvando}
             carregando={salvando}
             onClick={() => void salvar()}
-            sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
           >
             Salvar ordem
           </Botao>
         ) : null}
-        <Botao
-          variante={acompanhando ? "principal" : "contorno"}
-          aria-pressed={acompanhando}
-          disabled={!calculo}
-          onClick={alternarAcompanhamento}
-          sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-        >
+        <Botao aria-pressed={acompanhando} disabled={!calculo} onClick={alternarAcompanhamento}>
           {acompanhando ? "Parar acompanhamento" : "Acompanhar no ônibus"}
         </Botao>
         {links ? (
@@ -589,29 +577,24 @@ export function VistaRota({
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
                 <Botao
                   variante="contorno"
-                  tamanho="pequeno"
                   aria-label={`Subir ${parada.local}`}
                   disabled={indice === 0 || reordenando}
                   icone={<Simbolo nome="arrow_upward" />}
                   onClick={() => mover(indice, indice - 1)}
-                  sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                 >
                   Subir
                 </Botao>
                 <Botao
                   variante="contorno"
-                  tamanho="pequeno"
                   aria-label={`Descer ${parada.local}`}
                   disabled={indice === paradasOrdenadas.length - 1 || reordenando}
                   icone={<Simbolo nome="arrow_downward" />}
                   onClick={() => mover(indice, indice + 1)}
-                  sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                 >
                   Descer
                 </Botao>
                 <Botao
                   variante="contorno"
-                  tamanho="pequeno"
                   aria-pressed={deixada}
                   onClick={() =>
                     setDeixados((atual) =>
@@ -620,21 +603,18 @@ export function VistaRota({
                         : [...atual, parada.chave],
                     )
                   }
-                  sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                 >
                   {deixada ? "Desfazer deixados" : "Marcar deixados"}
                 </Botao>
                 {podeGravar ? (
                   <Botao
                     variante="contorno"
-                    tamanho="pequeno"
                     onClick={() =>
                       void onMarcarPresentes(parada.alunos.map((aluno) => aluno.alunoId)).catch(
                         (erro) =>
                           avisarErro(erro, { contexto: "Não foi possível marcar a presença." }),
                       )
                     }
-                    sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                   >
                     Marcar presentes
                   </Botao>
@@ -662,9 +642,8 @@ export function VistaRota({
               {podeGravar ? (
                 <Botao
                   variante="contorno"
-                  tamanho="pequeno"
                   onClick={() => setGrupoDoPonto(grupo)}
-                  sx={{ alignSelf: "flex-start", minHeight: TOKENS_LAYOUT.alvoToque }}
+                  sx={{ alignSelf: "flex-start" }}
                 >
                   Definir ponto
                 </Botao>

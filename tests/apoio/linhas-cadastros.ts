@@ -1,6 +1,7 @@
 // Confere no navegador os limites e alvos dos registros empilhados.
 import type { Locator } from "@playwright/test";
 import { expect } from "vitest";
+import { medirAreaToque } from "./area-toque";
 
 export async function conferirRegistrosEmpilhados(
   registros: ReadonlyArray<{ linha: Locator; editar: Locator }>,
@@ -38,16 +39,7 @@ export async function conferirRegistrosEmpilhados(
   }
 
   for (const { editar } of registros) {
-    await editar.scrollIntoViewIfNeeded();
-    const alvo = await editar.evaluate((botao) => {
-      const { left, top, width, height } = botao.getBoundingClientRect();
-      const pontos = [2, 46].flatMap((x) => [2, 46].map((y) => [left + x, top + y] as const));
-      return {
-        width,
-        height,
-        recebeToque: pontos.every(([x, y]) => botao.contains(document.elementFromPoint(x, y))),
-      };
-    });
+    const alvo = await medirAreaToque(editar);
     expect(alvo.width).toBeGreaterThanOrEqual(48);
     expect(alvo.height).toBeGreaterThanOrEqual(48);
     expect(alvo.recebeToque).toBe(true);

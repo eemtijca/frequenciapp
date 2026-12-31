@@ -224,7 +224,7 @@ export default function ControleSincronizarFeriados({
         minWidth: 0,
       })}
     >
-      <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", alignItems: "center" }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
         <Botao
           id={idBotao}
           type="button"
@@ -296,9 +296,26 @@ export default function ControleSincronizarFeriados({
         onFechar={fecharDialogo}
         titulo="Desbloquear sincronização"
         descricao={`A senha do administrador libera uma nova gravação dos feriados de ${ano}.`}
+        acoes={
+          <>
+            <Botao variante="suave" disabled={desbloqueio.executando} onClick={fecharDialogo}>
+              Cancelar
+            </Botao>
+            <Botao
+              type="submit"
+              form={`${senhaId}-form`}
+              variante="principal"
+              carregando={desbloqueio.executando}
+              disabled={!senha.trim()}
+            >
+              Desbloquear
+            </Botao>
+          </>
+        }
       >
         <Box
           component="form"
+          id={`${senhaId}-form`}
           onSubmit={(evento) => {
             evento.preventDefault();
             void desbloqueio.executar();
@@ -322,24 +339,6 @@ export default function ControleSincronizarFeriados({
               tamanho="linha"
             />
           ) : null}
-          <Stack direction="row" spacing={2} sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Botao
-              type="button"
-              variante="contorno"
-              disabled={desbloqueio.executando}
-              onClick={fecharDialogo}
-            >
-              Cancelar
-            </Botao>
-            <Botao
-              type="submit"
-              variante="principal"
-              carregando={desbloqueio.executando}
-              disabled={!senha.trim()}
-            >
-              Desbloquear
-            </Botao>
-          </Stack>
         </Box>
       </Dialogo>
     </Box>

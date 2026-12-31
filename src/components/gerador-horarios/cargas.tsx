@@ -88,7 +88,6 @@ function EditarCarga({
       aberto
       onFechar={onFechar}
       titulo={inicial ? "Editar carga" : "Adicionar carga"}
-      tamanho="medio"
       telaCheiaNoCelular
       acoes={
         <AcoesEdicao
@@ -97,8 +96,8 @@ function EditarCarga({
           rotulo={inicial ? "Aplicar" : "Adicionar carga"}
         />
       }
-      alerta={erro ? <Alerta severity="error">{erro}</Alerta> : undefined}
     >
+      {erro && <Alerta severity="error">{erro}</Alerta>}
       <Stack sx={{ gap: 2 }}>
         <Campo id="gerador-professor" rotulo="Professor">
           <Selecionar

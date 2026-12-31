@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { ProvaBimestral } from "@/domain/provas-bimestrais";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 import { carregarFontesDaInterface } from "./fontes-horarios-grade";
 
@@ -172,9 +173,9 @@ it.each(["light", "dark"] as const)(
         const menu = page.getByRole("menu", { name, exact: true });
         await expectTela(linha.getByRole("button")).toHaveCount(1);
         await expectTela(botao).toBeVisible();
-        const caixa = await botao.boundingBox();
-        expect(caixa?.width).toBeGreaterThanOrEqual(48);
-        expect(caixa?.height).toBeGreaterThanOrEqual(48);
+        const toque = await medirAreaToque(botao);
+        expect(toque.width).toBeGreaterThanOrEqual(48);
+        expect(toque.height).toBeGreaterThanOrEqual(48);
         await botao.focus();
         await page.keyboard.press("Enter");
         const horario = menu.getByRole("menuitem", { name: "Editar horário", exact: true });
@@ -564,24 +565,32 @@ it.each(["light", "dark"] as const)(
 it.each(["light", "dark"] as const)(
   "mantém um único título visível e seu metadado nas transições de largura (%s)",
   async (tema) => {
-    await consultar(320, tema, async (page, vista) => {
-      const titulo = vista.getByRole("heading", { level: 1, name: "Horários", exact: true });
-      const atualizacao = vista.getByText(/Atualizado em /);
+    await consultar(320, tema, async (page) => {
+      const barra = page.getByRole("banner");
+      const titulo = barra.getByText("Horários", { exact: true });
+      const atualizar = barra.getByRole("button", { name: "Atualizar tela", exact: true });
       for (const largura of [320, 639, 640, 767, 768, 1023, 1024, 1440]) {
         await page.setViewportSize({ width: largura, height: 844 });
-        expect.soft(await atualizacao.count(), `metadado único a ${largura} px`).toBe(1);
-        expect(await atualizacao.filter({ visible: true }).count()).toBe(1);
+        expect
+          .soft(
+            await page.getByText("Horários", { exact: true }).filter({ visible: true }).count(),
+            `título único a ${largura} px`,
+          )
+          .toBe(1);
+        await page.mouse.move(0, 0);
+        await atualizar.hover();
+        await expectTela(page.getByRole("tooltip")).toHaveText(
+          "Atualizar tela. Atualizado em 23/11/2026 às 08:30",
+        );
         const caixa = await titulo.boundingBox();
         expect.soft(caixa?.width, `título não recortado a ${largura} px`).toBeGreaterThan(24);
         expect.soft(caixa?.height, `título com altura real a ${largura} px`).toBeGreaterThan(18);
-        const estilos = await titulo.evaluate((elemento) => {
-          const { clip, clipPath } = getComputedStyle(elemento);
-          return { clip, clipPath };
-        });
-        expect.soft(estilos, `título sem recorte a ${largura} px`).toEqual({
-          clip: "auto",
-          clipPath: "none",
-        });
+        expect
+          .soft(
+            await titulo.evaluate((elemento) => elemento.scrollWidth <= elemento.clientWidth),
+            `título sem recorte a ${largura} px`,
+          )
+          .toBe(true);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
       }
     });
@@ -603,7 +612,15 @@ it.each(["light", "dark"] as const)(
         return metadado.getBoundingClientRect().top - disciplina.getBoundingClientRect().bottom;
       });
       expect.soft(folga, "folga entre disciplina e horário da prova").toBeCloseTo(4, 0);
-      expect.soft(await turma.evaluate((el) => getComputedStyle(el).paddingInlineEnd)).toBe("48px");
+      const recuo = await turma.evaluate((el) => {
+        const indicador = el.parentElement?.querySelector("[data-simbolo]");
+        if (!indicador) throw new Error("Indicador ausente");
+        const fimDoTexto =
+          el.getBoundingClientRect().right -
+          Number.parseFloat(getComputedStyle(el).paddingInlineEnd);
+        return indicador.getBoundingClientRect().left - fimDoTexto;
+      });
+      expect.soft(recuo, "o texto termina antes do indicador").toBeGreaterThanOrEqual(4);
 
       await dia.press("Enter");
       const segunda = page.getByRole("option", { name: "Segunda-feira", exact: true });
@@ -686,7 +703,7 @@ it.each(["light", "dark"] as const)(
       expect(await rolagem.evaluate((el) => el === document.activeElement)).toBe(true);
       expect
         .soft(await rolagem.evaluate((el) => getComputedStyle(el).outlineWidth))
-        .toBe(`${TOKENS_LAYOUT.campo.foco}px`);
+        .toBe(`${TOKENS_LAYOUT.controle.foco}px`);
       const aula = grade.getByRole("columnheader", { name: "Aula", exact: true });
       const ultima = grade.getByRole("columnheader", { name: /Sábado/ });
       const esquerda = await aula.evaluate((el) => el.getBoundingClientRect().left);

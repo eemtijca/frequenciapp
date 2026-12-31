@@ -32,6 +32,7 @@ import { CORES_BI, formatarValorBi, paginaTabelaBi, rotularPontosBi } from "@/li
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { LimiteGrafico } from "./limite-grafico";
 import { Simbolo } from "../ui/mui/simbolo";
+import { somenteLeitor } from "@/theme/sistema";
 const VistaGrafico = dynamic(() => import("./vista-grafico"), {
   ssr: false,
   loading: () => (
@@ -53,18 +54,6 @@ const ROTULOS_COLUNAS: Record<string, string> = {
 };
 const rotuloColunaBi = (coluna: string) => ROTULOS_COLUNAS[coluna] ?? coluna;
 const rotuloRegistros = (total: number) => `${total} ${total === 1 ? "registro" : "registros"}`;
-const APENAS_LEITOR = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
-
 /** Completa a rolagem nativa quando o navegador deixa a célula focada parcialmente visível. */
 function revelarCelulaFocada({ currentTarget: janela, target }: FocusEvent<HTMLDivElement>) {
   if (!target.matches(":focus-visible") || janela.scrollWidth <= janela.clientWidth) return;
@@ -266,7 +255,7 @@ export function CartaoGrafico({
             }}
           >
             <CircularProgress size={24} aria-hidden="true" />
-            <Typography component="span" sx={APENAS_LEITOR}>
+            <Typography component="span" sx={somenteLeitor}>
               Calculando análise
             </Typography>
           </Box>
@@ -353,8 +342,6 @@ export function CartaoGrafico({
             >
               <Botao
                 variante="principal"
-                tamanho="pequeno"
-                sx={{ height: 48 }}
                 icone={<Simbolo nome="keyboard_arrow_down" />}
                 onClick={() => setDetalhes(!detalhes)}
                 aria-expanded={detalhes || config.tipo === "tabela"}
@@ -362,19 +349,12 @@ export function CartaoGrafico({
                 Tabela
               </Botao>
               {onAprofundar && ["serie", "turma"].includes(config.dimensao) && (
-                <Botao
-                  variante="principal"
-                  tamanho="pequeno"
-                  sx={{ height: 48 }}
-                  onClick={() => onAprofundar(config)}
-                >
+                <Botao variante="principal" onClick={() => onAprofundar(config)}>
                   Aprofundar
                 </Botao>
               )}
               <Botao
                 variante="principal"
-                tamanho="pequeno"
-                sx={{ height: 48 }}
                 aria-label={`Exportar CSV de ${config.titulo}`}
                 icone={<Simbolo nome="download" />}
                 onClick={() =>
@@ -390,8 +370,6 @@ export function CartaoGrafico({
               </Botao>
               <Botao
                 variante="principal"
-                tamanho="pequeno"
-                sx={{ height: 48 }}
                 aria-label={`Exportar PNG de ${config.titulo}`}
                 icone={<Simbolo nome="image" />}
                 onClick={() =>
@@ -454,8 +432,6 @@ export function CartaoGrafico({
                   />
                   <Botao
                     variante="contorno"
-                    tamanho="pequeno"
-                    sx={{ height: 48 }}
                     onClick={() => {
                       setCompletos(!completos);
                       setPagina(0);
@@ -494,7 +470,7 @@ export function CartaoGrafico({
                       "@media print": { tableLayout: "fixed" },
                     }}
                   >
-                    <Box component="caption" sx={APENAS_LEITOR}>
+                    <Box component="caption" sx={somenteLeitor}>
                       Dados de {config.titulo}
                     </Box>
                     <TableHead>
@@ -521,7 +497,6 @@ export function CartaoGrafico({
                           >
                             <Botao
                               variante="texto"
-                              tamanho="pequeno"
                               aria-label={`Ordenar por ${rotuloColunaBi(c)}`}
                               onClick={() => {
                                 setOrdem(c);
@@ -529,9 +504,6 @@ export function CartaoGrafico({
                                 setPagina(0);
                               }}
                               sx={{
-                                minHeight: 44,
-                                height: "auto",
-                                p: 0,
                                 justifyContent: "flex-start",
                                 fontWeight: 600,
                                 color: "text.primary",
@@ -551,7 +523,6 @@ export function CartaoGrafico({
                               {!completos && c === "Grupo" && podeFiltrar ? (
                                 <Botao
                                   variante="texto"
-                                  tamanho="pequeno"
                                   aria-label={`Filtrar: ${textoBi(l[c])}`}
                                   onClick={() => {
                                     const ponto = pontos.find(
@@ -562,9 +533,6 @@ export function CartaoGrafico({
                                     if (ponto) onFiltrar(config, ponto);
                                   }}
                                   sx={{
-                                    minHeight: 44,
-                                    height: "auto",
-                                    p: 0,
                                     justifyContent: "flex-start",
                                     textAlign: "left",
                                     fontWeight: 400,
@@ -606,8 +574,6 @@ export function CartaoGrafico({
                 >
                   <Botao
                     variante="principal"
-                    tamanho="pequeno"
-                    sx={{ height: 48 }}
                     disabled={!atual}
                     onClick={() => setPagina(atual - 1)}
                   >
@@ -619,8 +585,6 @@ export function CartaoGrafico({
                   </Typography>
                   <Botao
                     variante="principal"
-                    tamanho="pequeno"
-                    sx={{ height: 48 }}
                     disabled={(atual + 1) * 50 >= linhasTabela.length}
                     onClick={() => setPagina(atual + 1)}
                   >

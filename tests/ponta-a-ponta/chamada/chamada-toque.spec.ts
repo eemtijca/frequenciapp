@@ -54,6 +54,7 @@ test.describe("toque", () => {
     page.on("request", (pedido) => {
       if (pedido.method() === "POST") envios.push(new URL(pedido.url()).pathname);
     });
+    // No celular, a janela abre com Salvar por cima do botão da barra.
     const salvar = painel.getByRole("button", { name: "Salvar chamada", exact: true });
     const caixa = await salvar.boundingBox();
     if (!caixa) throw new Error("Salvar sem posição na tela.");
@@ -61,6 +62,13 @@ test.describe("toque", () => {
     await toqueDuplo(page, ponto);
     const revisao = page.getByRole("alertdialog", { name: "Salvar a chamada?", exact: true });
     await expect(revisao).toBeVisible();
+    const confirmar = revisao.getByRole("button", { name: "Salvar", exact: true });
+    const alvo = await confirmar.boundingBox();
+    if (!alvo) throw new Error("Confirmação sem posição na tela.");
+    expect(ponto.x).toBeGreaterThan(alvo.x);
+    expect(ponto.x).toBeLessThan(alvo.x + alvo.width);
+    expect(ponto.y).toBeGreaterThan(alvo.y);
+    expect(ponto.y).toBeLessThan(alvo.y + alvo.height);
     expect(envios).toEqual([]);
   });
 

@@ -2,11 +2,11 @@
 import { expect, test } from "@playwright/test";
 import { entrarAdmin } from "../helpers/auth";
 import { garantirContasDeTeste } from "../helpers/banco";
-import { abrirFolhaMais, aguardarHidratacao } from "../helpers/pagina";
+import { abrirMenuConta, aguardarHidratacao, fecharMenuConta } from "../helpers/pagina";
 
-// A cor do navegador acompanha a barra superior: cartão branco no claro e container baixo no escuro.
-const CLARO = "#FFFFFF";
-const ESCURO = "#181D19";
+// A cor do navegador acompanha a barra do topo, que tem o fundo da página.
+const CLARO = "#F7FAF5";
+const ESCURO = "#0B0F0C";
 
 test.beforeAll(async () => {
   await garantirContasDeTeste();
@@ -21,13 +21,10 @@ test("manifesto e viewport inicial usam a paleta aprovada", async ({ request }) 
   expect(html).toMatch(new RegExp(`name="theme-color"[^>]*content="${ESCURO}"`));
 });
 
-test("theme-color acompanha sistema e preferências manuais", async ({ page, isMobile }) => {
+test("theme-color acompanha sistema e preferências manuais", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await entrarAdmin(page);
-  await aguardarHidratacao(
-    page,
-    isMobile ? 'button[aria-label="Mais"]' : 'button[aria-label*="tema" i]',
-  );
+  await aguardarHidratacao(page);
   const metas = page.locator('meta[name="theme-color"]');
   const conferir = async (cor: string) => {
     await expect
@@ -45,28 +42,12 @@ test("theme-color acompanha sistema e preferências manuais", async ({ page, isM
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await conferir(ESCURO);
   const escolher = async (rotulo: string) => {
-    if (isMobile) {
-      const folha = await abrirFolhaMais(page);
-      await folha.getByRole("button", { name: /^Conta de / }).tap();
-      const perfil = page.getByRole("dialog", { name: "Menu do perfil", exact: true });
-      const conta = perfil.getByRole("menu", { name: "Conta", exact: true });
-      const temas = conta.getByRole("group", { name: "Tema", exact: true });
-      const opcao = temas.getByRole("menuitemradio", { name: rotulo, exact: true });
-      await opcao.tap();
-      await expect(opcao).toHaveAttribute("aria-checked", "true");
-      await perfil.getByRole("button", { name: "Fechar menu", exact: true }).tap();
-      await expect(perfil).not.toBeAttached();
-      await folha.getByRole("button", { name: "Fechar menu", exact: true }).tap();
-      await expect(folha).not.toBeAttached();
-    } else {
-      await page
-        .getByRole("banner")
-        .getByRole("button", { name: /Alterar tema$/ })
-        .click();
-      const temas = page.getByRole("radiogroup", { name: "Tema do aplicativo", exact: true });
-      await temas.getByRole("radio", { name: rotulo, exact: true }).click();
-      await expect(temas).toBeHidden();
-    }
+    const conta = await abrirMenuConta(page);
+    const temas = conta.getByRole("group", { name: "Tema", exact: true });
+    const opcao = temas.getByRole("menuitemradio", { name: rotulo, exact: true });
+    await opcao.click();
+    await expect(opcao).toBeChecked();
+    await fecharMenuConta(page);
   };
   await escolher("Claro");
   await conferir(CLARO);

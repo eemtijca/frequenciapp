@@ -9,7 +9,6 @@ import { BotaoIcone } from "@/components/ui/mui/botao";
 import { CarrosselCartoes, type ItemCarrossel } from "@/components/ui/mui/carrossel-cartoes";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { CartaoTitulo } from "@/components/ui/mui/cartao";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { cor, raio, sombraSoNoClaro, tipo } from "@/theme/sistema";
 import { Simbolo } from "../ui/mui/simbolo";
 
@@ -21,9 +20,6 @@ interface Props {
   titulo?: string;
   subtitulo?: string;
 }
-
-const TAMANHO_CONTROLE = TOKENS_LAYOUT.alvoToque;
-const LARGURA_NAVEGACAO = 224 + 2 * (TAMANHO_CONTROLE + 8);
 
 export default function FaixaGraficos({
   itens,
@@ -93,15 +89,9 @@ export default function FaixaGraficos({
             spacing={1}
             role="group"
             aria-label="Navegação dos gráficos"
-            sx={{ minWidth: 0, width: { sm: LARGURA_NAVEGACAO }, alignItems: "center" }}
+            sx={{ minWidth: 0, width: { sm: 328 }, alignItems: "center" }}
           >
-            <Box
-              sx={{
-                minWidth: 0,
-                flex: 1,
-                "& .MuiInputBase-root": { minHeight: TAMANHO_CONTROLE },
-              }}
-            >
+            <Box sx={{ minWidth: 0, flex: 1 }}>
               <Selecionar
                 ariaLabel="Gráfico em exibição"
                 valor={atual.id}
@@ -115,13 +105,6 @@ export default function FaixaGraficos({
               variante="contorno"
               disabled={indice <= 0}
               onClick={() => irPara(indice - 1)}
-              sx={{
-                width: TAMANHO_CONTROLE,
-                height: TAMANHO_CONTROLE,
-                flexShrink: 0,
-                bgcolor: "transparent",
-                borderColor: cor.contorno,
-              }}
             />
             <BotaoIcone
               rotulo="Próximo gráfico"
@@ -129,13 +112,6 @@ export default function FaixaGraficos({
               variante="contorno"
               disabled={indice >= itens.length - 1}
               onClick={() => irPara(indice + 1)}
-              sx={{
-                width: TAMANHO_CONTROLE,
-                height: TAMANHO_CONTROLE,
-                flexShrink: 0,
-                bgcolor: "transparent",
-                borderColor: cor.contorno,
-              }}
             />
           </Stack>
         </Stack>

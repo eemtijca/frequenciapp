@@ -955,9 +955,8 @@ it.each([
   let leituras = 0;
 
   try {
-    await expectUi(
-      page.getByText("Atualizado em 09/10/2026 às 12:00", { exact: true }),
-    ).toBeVisible({
+    // O relógio está parado no dia do retrato: a data só aparece nos outros dias.
+    await expectUi(page.getByText("Atualizado às 12:00", { exact: true })).toBeVisible({
       timeout: 30000,
     });
     page.on("request", (pedido) => {

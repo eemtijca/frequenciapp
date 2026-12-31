@@ -10,7 +10,7 @@ import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
-import { cor, espaco, tabular, tipo } from "@/theme/sistema";
+import { cor, raio, tabular, tipo } from "@/theme/sistema";
 
 interface Props {
   aberto: boolean;
@@ -60,21 +60,10 @@ export function DialogoSalvarChamada({
             ? "Salvar a correção?"
             : "Salvar a chamada?"
       }
-      descricao={
-        <>
-          {quando}
-          <Box component="strong" sx={{ display: "block", ...tipo.tituloMedio, ...tabular }}>
-            {faltas.length > 0
-              ? `${faltas.length} ${faltas.length === 1 ? "falta" : "faltas"} em ${total} ${total === 1 ? "aluno" : "alunos"}`
-              : `Ninguém faltou. ${total === 1 ? "O aluno fica como presente." : `Os ${total} alunos ficam como presentes.`}`}
-          </Box>
-          {historica &&
-            "Não foi possível comprovar quem estava na turma nesse dia. A confirmação fica registrada na auditoria."}
-        </>
-      }
+      descricao={quando}
       acoes={
         <>
-          <Botao variante="contorno" data-autofocus onClick={onFechar}>
+          <Botao variante="suave" data-autofocus onClick={onFechar}>
             Continuar revisando
           </Botao>
           <Botao variante="principal" onClick={salvar}>
@@ -83,12 +72,23 @@ export function DialogoSalvarChamada({
         </>
       }
     >
+      <Box component="strong" sx={{ ...tipo.rotuloGrande, ...tabular }}>
+        {faltas.length > 0
+          ? `${faltas.length} ${faltas.length === 1 ? "falta" : "faltas"} em ${total} ${total === 1 ? "aluno" : "alunos"}`
+          : `Ninguém faltou. ${total === 1 ? "O aluno fica como presente." : `Os ${total} alunos ficam como presentes.`}`}
+      </Box>
       {faltas.length > 0 && (
         <Box
           component="ul"
           aria-label="Alunos com falta"
-          tabIndex={0}
-          sx={{ m: 0, p: 0, maxHeight: "40dvh", overflowY: "auto", listStyle: "none" }}
+          sx={{
+            m: 0,
+            p: 0,
+            listStyle: "none",
+            border: `1px solid ${cor.contornoVariante}`,
+            borderRadius: raio.md,
+            bgcolor: cor.fundoRealce,
+          }}
         >
           {faltas.map((falta) => (
             <Box
@@ -97,25 +97,29 @@ export function DialogoSalvarChamada({
               sx={{
                 display: "flex",
                 alignItems: "center",
-                gap: espaco.md,
-                py: espaco.sm,
-                borderBottom: `1px solid ${cor.contornoVariante}`,
-                "&:last-of-type": { borderBottom: 0 },
+                gap: "10px",
+                px: "14px",
+                py: "6px",
+                "& + &": { borderTop: `1px solid ${cor.contornoVariante}` },
               }}
             >
               <Box
                 component="span"
-                sx={{ ...tipo.monoMedio, ...tabular, color: cor.naSuperficieVariante }}
+                sx={{ minWidth: 20, ...tipo.monoMedio, color: cor.naSuperficieVariante }}
               >
                 {falta.numero}
               </Box>
               <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-                <Box component="span" sx={{ display: "block", ...tipo.tituloMedio }}>
+                <Box
+                  component="span"
+                  sx={{ display: "block", ...tipo.corpoMedio, fontWeight: 500 }}
+                >
                   {falta.nome}
                 </Box>
                 <Box
                   component="span"
                   sx={{
+                    display: "block",
                     ...tipo.corpoPequeno,
                     color: falta.motivo ? "justificada.texto" : "falta.texto",
                   }}
@@ -143,8 +147,10 @@ export function DialogoSalvarChamada({
           />
         </Campo>
       )}
-      <Box component="p" sx={{ m: 0, ...tipo.corpoPequeno, color: cor.naSuperficieVariante }}>
-        Depois de salva, a chamada fica bloqueada para edição.
+      <Box component="p" sx={{ m: 0, ...tipo.corpoMedio, color: cor.naSuperficieVariante }}>
+        {historica
+          ? "Não foi possível comprovar quem estava na turma nesse dia. A confirmação fica registrada na auditoria."
+          : "Depois de salva, a chamada fica bloqueada para edição."}
       </Box>
     </Dialogo>
   );

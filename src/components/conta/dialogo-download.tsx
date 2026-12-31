@@ -41,7 +41,7 @@ interface Props {
   opcoes?: (desabilitado: boolean) => ReactNode;
   /** Recusa o envio com uma frase curta quando falta alguma escolha. */
   validar?: () => string;
-  onConcluido: () => void;
+  onConcluido: (baixado: ArquivoDownload | ConjuntoDownload) => void;
 }
 
 type Formato = "protegido" | "original";
@@ -117,7 +117,7 @@ function ConteudoDownload({
       setConfirmacao("");
       setSenhaAdmin("");
       onAbrir(false);
-      onConcluido();
+      onConcluido(arquivo);
     } catch (excecao) {
       if (!montado.current) return;
       // Erros do empacotador não expõem conteúdo, nomes nem senha na interface.
@@ -139,13 +139,18 @@ function ConteudoDownload({
       onFechar={fechar}
       titulo="Preparar download"
       descricao="O arquivo contém dados escolares. A proteção por senha ajuda a limitar o acesso ao conteúdo ao compartilhar ou guardar a exportação."
-      tamanho="medio"
       acoes={
         <>
-          <Botao type="button" variante="contorno" disabled={executando} onClick={fechar}>
+          <Botao type="button" variante="suave" disabled={executando} onClick={fechar}>
             Cancelar
           </Botao>
-          <Botao type="submit" form={idFormulario} carregando={executando} disabled={executando}>
+          <Botao
+            type="submit"
+            form={idFormulario}
+            variante="principal"
+            carregando={executando}
+            disabled={executando}
+          >
             {executando
               ? "Preparando..."
               : protegido
@@ -189,9 +194,7 @@ function ConteudoDownload({
             disabled={executando}
             sx={{ border: 0, m: 0, p: 0, minWidth: 0 }}
           >
-            <FormLabel component="legend" sx={{ mb: 1 }}>
-              Formato do download
-            </FormLabel>
+            <FormLabel component="legend">Formato do download</FormLabel>
             <RadioGroup
               value={formato}
               onChange={(evento) => {

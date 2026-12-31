@@ -119,7 +119,7 @@ html[data-mui-color-scheme="dark"] .Toastify__progress-bar--warning {
 /* O seletor composto vence o CSS da biblioteca mesmo que a ordem das folhas mude. */
 .aviso-camada .Toastify__toast-container--bottom-right {
   right: 24px;
-  bottom: max(96px, calc(var(--altura-rodape-configuracoes, 0px) + 8px));
+  bottom: max(96px, calc(var(--altura-barra-salvar, 0px) + 8px));
 }
 
 @media (max-width: 1023px) {
@@ -127,19 +127,9 @@ html[data-mui-color-scheme="dark"] .Toastify__progress-bar--warning {
     left: 16px !important;
     right: 16px !important;
     width: auto !important;
-    /* Na Chamada, o aviso fica acima da barra de salvar, que não sai da navegação. */
-    bottom: max(
-      calc(49px + env(safe-area-inset-bottom, 0px) + var(--altura-barra-chamada, 0px) + 8px),
-      calc(var(--altura-rodape-configuracoes, 0px) + max(8px, env(safe-area-inset-bottom, 0px)))
-    );
+    /* Acima da navegação e, quando houver, da barra de salvar. */
+    bottom: calc(49px + env(safe-area-inset-bottom, 0px) + var(--altura-barra-salvar, 0px) + 8px);
     transform: none !important;
-  }
-
-  /* Com rascunho em Configurações, o rodapé não é a única área com ações:
-     os botões das linhas também precisam ficar disponíveis para toques seguidos. */
-  body[data-rodape-configuracoes-visivel] > .aviso-camada .Toastify__toast-container--bottom-right {
-    top: calc(var(--aviso-fim-cabecalho) + 8px);
-    bottom: auto;
   }
 }
 

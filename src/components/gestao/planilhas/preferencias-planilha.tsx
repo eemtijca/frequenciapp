@@ -2,7 +2,8 @@
 import type { ReactNode } from "react";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
+import { ESPACO_COMPOSICAO } from "@/theme/layout";
+import { raio } from "@/theme/sistema";
 
 export default function PreferenciasPlanilha({ children }: { children: ReactNode }) {
   return (
@@ -17,7 +18,7 @@ export default function PreferenciasPlanilha({ children }: { children: ReactNode
         minWidth: 0,
         border: 1,
         borderColor: "divider",
-        borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
+        borderRadius: raio.padrao,
       }}
     >
       <Typography component="legend" variant="subtitle2" sx={{ px: 1 }}>

@@ -5,11 +5,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
-import { SuperficieModal } from "@/components/ui/mui/superficie-modal";
-import DialogContent from "@mui/material/DialogContent";
-import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
-import IconButton from "@mui/material/IconButton";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import Stack from "@mui/material/Stack";
@@ -20,7 +15,7 @@ import { useAvisosDaSessao } from "@/lib/avisos";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
-import { deslocamentoFechar } from "@/components/ui/mui/dialogo";
+import { Dialogo } from "@/components/ui/mui/dialogo";
 import {
   ROTULOS_NOTIFICACAO,
   DESCRICOES_NOTIFICACAO,
@@ -28,8 +23,6 @@ import {
   type PreferenciasNotificacoes,
 } from "@/domain/notificacoes";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
-import { TOKENS_LAYOUT } from "@/theme/layout";
-import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   aberto: boolean;
@@ -46,18 +39,6 @@ interface Estado {
   horarioResumo: string;
   horarioPendencias: string;
 }
-
-const VISUALMENTE_OCULTO = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
 
 function chaveDoServidor(chave: string): Uint8Array<ArrayBuffer> {
   const texto = atob(chave.replace(/-/g, "+").replace(/_/g, "/"));
@@ -108,9 +89,7 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
   const [erro, setErro] = useState("");
   const acaoDesejada = useRef<"ativar" | "desativar" | "testar" | "salvar">("ativar");
   const preferenciaDesejada = useRef<Partial<PreferenciasNotificacoes>>({});
-  const tituloId = useId();
-  const descricaoId = useId();
-  const padding = `${TOKENS_LAYOUT.dialogo.padding}px`;
+  const id = useId();
 
   // O diálogo é limpo ao abrir. A comparação durante o render substitui o
   // reinício dentro do efeito, que a regra set-state-in-effect reprova.
@@ -242,185 +221,147 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
     void executar();
   }
 
-  function fechar() {
-    if (!executando) onAbrir(false);
-  }
-
   return (
-    <SuperficieModal
+    <Dialogo
       aberto={aberto}
-      onFechar={fechar}
+      onFechar={() => onAbrir(false)}
       onFechado={onDevolverFoco}
       devolverFoco={!onDevolverFoco}
       ocupado={executando}
-      rotuloId={tituloId}
-      descricaoId={descricaoId}
+      titulo="Notificações"
     >
-      <Box sx={{ position: "relative" }}>
-        <DialogTitle
-          id={tituloId}
-          sx={{
-            padding,
-            paddingBottom: 0,
-            paddingRight: `calc(${padding} + ${TOKENS_LAYOUT.alvoToque}px)`,
-          }}
-        >
-          Notificações
-        </DialogTitle>
-        <IconButton
-          aria-label="Fechar"
-          disabled={executando}
-          onClick={fechar}
-          sx={(tema) => ({
-            position: "absolute",
-            top: `calc(${padding} + ${deslocamentoFechar(tema)})`,
-            right: `calc(${padding} - 12px)`,
-            width: TOKENS_LAYOUT.alvoToque,
-            height: TOKENS_LAYOUT.alvoToque,
-          })}
-        >
-          <Simbolo nome="close" />
-        </IconButton>
-      </Box>
-      <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, padding }}>
-        <DialogContentText id={descricaoId} sx={VISUALMENTE_OCULTO}>
-          Escolher os avisos da conta e ativar o recebimento neste dispositivo.
-        </DialogContentText>
-        {carregando ? (
-          <Stack direction="row" spacing={1} role="status" sx={{ alignItems: "center" }}>
-            <CircularProgress size={16} />
-            <TextoDeCarregamento>Consultando notificações...</TextoDeCarregamento>
-          </Stack>
-        ) : (
-          <Stack spacing={2}>
-            {estado?.preferencias ? (
-              <Box>
-                <Typography variant="body2" component="p" sx={{ fontWeight: 600, mb: 1 }}>
-                  Tipos de aviso
-                </Typography>
-                <List disablePadding aria-label="Tipos de aviso">
-                  {estado.tipos.map(({ tipo, disponivel }) => {
-                    const idRotulo = `${tituloId}-${tipo}`;
-                    const contexto = !disponivel
-                      ? "Este aviso está desligado pela Gestão."
-                      : tipo === "novasChamadas"
-                        ? undefined
-                        : `A partir das ${tipo === "resumoDiario" ? estado.horarioResumo : estado.horarioPendencias} (horário da escola).`;
-                    const idContexto = contexto ? `${descricaoId}-${tipo}` : undefined;
-                    return (
-                      <ListItem
-                        key={tipo}
-                        disableGutters
-                        sx={{ alignItems: "flex-start", gap: 2, py: 1 }}
-                      >
-                        <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25, flex: 1 }}>
+      {carregando ? (
+        <Stack direction="row" spacing={1} role="status" sx={{ alignItems: "center" }}>
+          <CircularProgress size={16} />
+          <TextoDeCarregamento>Consultando notificações...</TextoDeCarregamento>
+        </Stack>
+      ) : (
+        <Stack spacing={2}>
+          {estado?.preferencias ? (
+            <Box>
+              <Typography variant="body2" component="p" sx={{ fontWeight: 600, mb: 1 }}>
+                Tipos de aviso
+              </Typography>
+              <List disablePadding aria-label="Tipos de aviso">
+                {estado.tipos.map(({ tipo, disponivel }) => {
+                  const idRotulo = `${id}-${tipo}`;
+                  const contexto = !disponivel
+                    ? "Este aviso está desligado pela Gestão."
+                    : tipo === "novasChamadas"
+                      ? undefined
+                      : `A partir das ${tipo === "resumoDiario" ? estado.horarioResumo : estado.horarioPendencias} (horário da escola).`;
+                  const idContexto = contexto ? `${id}-${tipo}-contexto` : undefined;
+                  return (
+                    <ListItem
+                      key={tipo}
+                      disableGutters
+                      sx={{ alignItems: "flex-start", gap: 2, py: 1 }}
+                    >
+                      <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25, flex: 1 }}>
+                        <Typography
+                          id={idRotulo}
+                          component="p"
+                          variant="body2"
+                          sx={{ fontWeight: 500 }}
+                        >
+                          {ROTULOS_NOTIFICACAO[tipo]}
+                        </Typography>
+                        <Typography
+                          component="p"
+                          variant="caption"
+                          sx={{ color: "text.secondary" }}
+                        >
+                          {DESCRICOES_NOTIFICACAO[tipo]}
+                        </Typography>
+                        {contexto ? (
                           <Typography
-                            id={idRotulo}
-                            component="p"
-                            variant="body2"
-                            sx={{ fontWeight: 500 }}
-                          >
-                            {ROTULOS_NOTIFICACAO[tipo]}
-                          </Typography>
-                          <Typography
+                            id={idContexto}
                             component="p"
                             variant="caption"
                             sx={{ color: "text.secondary" }}
                           >
-                            {DESCRICOES_NOTIFICACAO[tipo]}
+                            {contexto}
                           </Typography>
-                          {contexto ? (
-                            <Typography
-                              id={idContexto}
-                              component="p"
-                              variant="caption"
-                              sx={{ color: "text.secondary" }}
-                            >
-                              {contexto}
-                            </Typography>
-                          ) : null}
-                        </Box>
-                        <Switch
-                          edge="end"
-                          // Desligado pela Gestão, o aviso não chega: o interruptor mostra
-                          // desligado, sem apagar a preferência guardada da conta.
-                          checked={disponivel && estado.preferencias[tipo]}
-                          disabled={executando || !disponivel}
-                          onChange={(evento) => {
-                            preferenciaDesejada.current = { [tipo]: evento.target.checked };
-                            executarAcao("salvar");
-                          }}
-                          slotProps={{
-                            input: ({ checked }) => ({
-                              "aria-labelledby": idRotulo,
-                              "aria-describedby": idContexto,
-                              "aria-checked": checked ? "true" : "false",
-                            }),
-                          }}
-                        />
-                      </ListItem>
-                    );
-                  })}
-                </List>
-                <Typography variant="caption" component="p" sx={{ color: "text.secondary" }}>
-                  Preferências para toda a conta; ativação por dispositivo.
-                </Typography>
-              </Box>
-            ) : null}
-            {!suportado ? (
-              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                Este navegador não oferece notificações push. No iPhone ou iPad, adicione o
-                aplicativo à Tela de Início pelo Safari e abra por esse ícone. É necessário iOS 16.4
-                ou posterior.
+                        ) : null}
+                      </Box>
+                      <Switch
+                        edge="end"
+                        // Desligado pela Gestão, o aviso não chega: o interruptor mostra
+                        // desligado, sem apagar a preferência guardada da conta.
+                        checked={disponivel && estado.preferencias[tipo]}
+                        disabled={executando || !disponivel}
+                        onChange={(evento) => {
+                          preferenciaDesejada.current = { [tipo]: evento.target.checked };
+                          executarAcao("salvar");
+                        }}
+                        slotProps={{
+                          input: ({ checked }) => ({
+                            "aria-labelledby": idRotulo,
+                            "aria-describedby": idContexto,
+                            "aria-checked": checked ? "true" : "false",
+                          }),
+                        }}
+                      />
+                    </ListItem>
+                  );
+                })}
+              </List>
+              <Typography variant="caption" component="p" sx={{ color: "text.secondary" }}>
+                Preferências para toda a conta; ativação por dispositivo.
               </Typography>
-            ) : null}
-            {estado && !estado.configurada ? (
-              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                As notificações ainda não foram configuradas pela administração.
-              </Typography>
-            ) : null}
-            {suportado && permissao === "denied" ? (
-              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                As notificações estão bloqueadas. Libere a permissão nas configurações deste site no
-                navegador e abra esta opção novamente.
-              </Typography>
-            ) : null}
-            {estado?.ativa ? (
-              <Typography role="status" variant="body2">
-                Notificações ativadas neste dispositivo.
-              </Typography>
-            ) : null}
-            {suportado && estado?.configurada ? (
-              <Stack spacing={1}>
-                <Botao
-                  variante={estado.ativa ? "contorno" : "principal"}
-                  disabled={executando || (!estado.ativa && permissao === "denied")}
-                  carregando={executando}
-                  onClick={() => executarAcao(estado.ativa ? "desativar" : "ativar")}
-                >
-                  {estado.ativa ? "Desativar notificações" : "Ativar notificações"}
-                </Botao>
-                {estado.ativa ? (
-                  <Botao
-                    variante="contorno"
-                    disabled={executando}
-                    onClick={() => executarAcao("testar")}
-                  >
-                    Enviar notificação de teste
-                  </Botao>
-                ) : null}
-              </Stack>
-            ) : null}
-            <Typography variant="caption" sx={{ color: "text.secondary" }}>
-              Os avisos não mostram nomes de alunos. Ao sair da conta neste dispositivo, as
-              notificações são desativadas.
+            </Box>
+          ) : null}
+          {!suportado ? (
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              Este navegador não oferece notificações push. No iPhone ou iPad, adicione o aplicativo
+              à Tela de Início pelo Safari e abra por esse ícone. É necessário iOS 16.4 ou
+              posterior.
             </Typography>
-          </Stack>
-        )}
-        {erro ? (
-          <AlertaCompacto variante="dados_invalidos" descricao={erro} tamanho="linha" />
-        ) : null}
-      </DialogContent>
-    </SuperficieModal>
+          ) : null}
+          {estado && !estado.configurada ? (
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              As notificações ainda não foram configuradas pela administração.
+            </Typography>
+          ) : null}
+          {suportado && permissao === "denied" ? (
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              As notificações estão bloqueadas. Libere a permissão nas configurações deste site no
+              navegador e abra esta opção novamente.
+            </Typography>
+          ) : null}
+          {estado?.ativa ? (
+            <Typography role="status" variant="body2">
+              Notificações ativadas neste dispositivo.
+            </Typography>
+          ) : null}
+          {suportado && estado?.configurada ? (
+            <Stack spacing={1}>
+              <Botao
+                variante={estado.ativa ? "contorno" : "principal"}
+                disabled={executando || (!estado.ativa && permissao === "denied")}
+                carregando={executando}
+                onClick={() => executarAcao(estado.ativa ? "desativar" : "ativar")}
+              >
+                {estado.ativa ? "Desativar notificações" : "Ativar notificações"}
+              </Botao>
+              {estado.ativa ? (
+                <Botao
+                  variante="contorno"
+                  disabled={executando}
+                  onClick={() => executarAcao("testar")}
+                >
+                  Enviar notificação de teste
+                </Botao>
+              ) : null}
+            </Stack>
+          ) : null}
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+            Os avisos não mostram nomes de alunos. Ao sair da conta neste dispositivo, as
+            notificações são desativadas.
+          </Typography>
+        </Stack>
+      )}
+      {erro ? <AlertaCompacto variante="dados_invalidos" descricao={erro} tamanho="linha" /> : null}
+    </Dialogo>
   );
 }

@@ -1,11 +1,10 @@
 "use client";
 
-// Campo de busca com ícone, limpeza acessível e altura de alvo de toque.
+// Campo de busca com ícone e limpeza acessível.
 import type { ChangeEvent } from "react";
 import InputAdornment from "@mui/material/InputAdornment";
 import TextField from "@mui/material/TextField";
 import type { SxProps, Theme } from "@mui/material/styles";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { BotaoIcone } from "./botao";
 import { Simbolo } from "./simbolo";
 
@@ -55,7 +54,7 @@ export function BarraBusca({
             <InputAdornment position="end">
               <BotaoIcone
                 rotulo="Limpar busca"
-                icone={<Simbolo nome="close" tamanho={18} />}
+                icone={<Simbolo nome="close" />}
                 variante="texto"
                 tamanho="pequeno"
                 edge="end"
@@ -68,15 +67,6 @@ export function BarraBusca({
       sx={[
         (theme) => ({
           minWidth: 0,
-          "& .MuiOutlinedInput-root": {
-            height: TOKENS_LAYOUT.alvoToque,
-            minHeight: TOKENS_LAYOUT.alvoToque,
-            backgroundColor: theme.vars.palette.background.paper,
-          },
-          "& .MuiInputBase-input": {
-            paddingTop: 0,
-            paddingBottom: 0,
-          },
           "& .MuiInputAdornment-root": {
             color: theme.vars.palette.text.secondary,
           },

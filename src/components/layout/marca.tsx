@@ -1,9 +1,9 @@
-// Marca do aplicativo no topo do trilho lateral e na barra superior do celular.
+// Marca do aplicativo no topo do menu lateral.
 import Box from "@mui/material/Box";
 import { Logotipo } from "@/components/ui/mui/logotipo";
-import { cor, espaco, familia, tipo, truncar } from "@/theme/sistema";
+import { cor, espaco, familia, tipo } from "@/theme/sistema";
 
-/** Logotipo de 36 px e nome em título grande, no topo do trilho. */
+/** Logotipo de 36 px e nome em título grande, no topo do menu lateral. */
 export function MarcaTrilho() {
   return (
     <Box
@@ -22,26 +22,6 @@ export function MarcaTrilho() {
         sx={{ ...tipo.tituloGrande, fontFamily: familia.display, color: cor.naSuperficie }}
       >
         FrequenciApp
-      </Box>
-    </Box>
-  );
-}
-
-/** Logotipo de 32 px e título da barra do celular. */
-export function MarcaCompacta({ titulo = "FrequenciApp" }: { titulo?: string }) {
-  return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: espaco.sm, minWidth: 0 }}>
-      <Logotipo tamanho={32} raio={12} alt="" />
-      <Box
-        component="p"
-        sx={{
-          ...tipo.tituloGrande,
-          fontFamily: familia.display,
-          color: cor.naSuperficie,
-          ...truncar,
-        }}
-      >
-        {titulo}
       </Box>
     </Box>
   );

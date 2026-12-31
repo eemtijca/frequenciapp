@@ -78,7 +78,7 @@ function Modelo({ plano }: { plano: PlanoSemanal }) {
           <Botao
             variante="texto"
             tamanho="pequeno"
-            icone={<Simbolo nome="content_copy" tamanho={18} />}
+            icone={<Simbolo nome="content_copy" />}
             onClick={() => void copiar()}
           >
             Copiar horários
@@ -229,7 +229,7 @@ export function ImportarRespostas({ ehAdmin, onFalha, ...editor }: Props) {
             {ehAdmin && config.conectado && (
               <Botao
                 variante="contorno"
-                icone={<Simbolo nome="folder_open" tamanho={20} />}
+                icone={<Simbolo nome="folder_open" />}
                 carregando={chaveAtiva === "escolher"}
                 disabled={ocupado}
                 onClick={() => realizar("escolher", escolher)}

@@ -89,16 +89,16 @@ it("foco por teclado mostra o anel padrão do tema no botão e no campo", async 
     const focoBotao = await estiloDoBotao(botao);
     expect(focoBotao.focoVisivel).toBe(true);
     expect(focoBotao.contorno).toBe("solid");
-    expect(focoBotao.largura).toBe(`${TOKENS_LAYOUT.campo.foco}px`);
+    expect(focoBotao.largura).toBe(`${TOKENS_LAYOUT.controle.foco}px`);
     expect(focoBotao.deslocamento).toBe("2px");
     await focarComTab(pagina, campo);
     await pagina.waitForTimeout(300);
     const focoCampo = await estiloDoCampo(campo);
     expect(focoCampo.focoVisivel).toBe(true);
-    expect(focoCampo.raio).toBe(`${TOKENS_LAYOUT.campo.raio}px`);
+    expect(focoCampo.raio).toBe(`${TOKENS_LAYOUT.controle.raio}px`);
     expect(focoCampo.bordaLargura).toBe("1px");
     expect(focoCampo.contorno).toBe("solid");
-    expect(focoCampo.larguraContorno).toBe(`${TOKENS_LAYOUT.campo.foco}px`);
+    expect(focoCampo.larguraContorno).toBe(`${TOKENS_LAYOUT.controle.foco}px`);
   } finally {
     await pagina.close();
   }

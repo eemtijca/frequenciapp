@@ -18,6 +18,7 @@ export interface CampoSenhaProps {
   placeholder?: string;
   name?: string;
   autoComplete?: string;
+  autoFocus?: boolean;
   required?: boolean;
   maxLength?: number;
   rotulosVisibilidade?: { mostrar: string; ocultar: string };
@@ -32,6 +33,7 @@ export function CampoSenha({
   placeholder,
   name,
   autoComplete,
+  autoFocus,
   required,
   maxLength,
   rotulosVisibilidade = { mostrar: "Mostrar senha", ocultar: "Ocultar senha" },
@@ -53,6 +55,7 @@ export function CampoSenha({
       placeholder={placeholder}
       name={name}
       autoComplete={autoComplete}
+      autoFocus={autoFocus}
       required={required}
       maxLength={maxLength}
       endAdornment={

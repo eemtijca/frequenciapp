@@ -14,8 +14,7 @@ import type {
   Turma,
 } from "@/domain/frequencia";
 import { PaineisVisitados } from "@/components/gestao/paineis-visitados";
-import type { DestinoRelatorios } from "@/components/relatorios/navegacao-relatorios";
-import { AtualizadoDaVisao } from "@/components/ui/mui/atualizado-em";
+import type { DestinoRelatorios } from "@/components/layout/catalogo-destinos";
 import { ProvedorVisibilidadeGraficos } from "@/components/graficos/visibilidade-graficos";
 import VistaHistorico from "@/components/relatorios/historico/vista-historico";
 import VistaGrade from "@/components/grade/vista-grade";
@@ -196,9 +195,6 @@ export default function VistaRelatorios({
       aria-label="Relatórios"
       sx={{ display: "flex", flexDirection: "column", gap: 2, pb: 3, minWidth: 0 }}
     >
-      <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-        <AtualizadoDaVisao fuso={fuso} />
-      </Box>
       <PaineisVisitados itens={itens} ativo={destino} />
     </Box>
   );

@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { chromium, expect, type Browser } from "@playwright/test";
 import { afterAll, beforeAll, it } from "vitest";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 import { RECURSOS_BI } from "@/domain/bi";
 
@@ -108,7 +109,7 @@ it.each([
       if (!painel || !formulario || !chamada || !botao) throw new Error("Entrada incompleta");
       expect(painel.x).toBeGreaterThanOrEqual(0);
       expect(painel.x + painel.width).toBeLessThanOrEqual(width);
-      expect(botao.height).toBeGreaterThanOrEqual(48);
+      expect((await medirAreaToque(entrar)).height).toBeGreaterThanOrEqual(48);
       if (width >= 768) {
         expect(painel.width).toBeGreaterThanOrEqual(900);
         expect(painel.x * 2 + painel.width).toBeCloseTo(width, 0);

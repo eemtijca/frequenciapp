@@ -1,32 +1,18 @@
 "use client";
 
-// Botões do sistema de design: principal, contornado, de texto e destrutivo, em três
-// tamanhos, com estado de carregamento e área de toque de 48 dp sem mudar o desenho.
-import type {
-  ButtonHTMLAttributes,
-  CSSProperties,
-  MouseEvent,
-  MouseEventHandler,
-  ReactNode,
-  Ref,
-} from "react";
+// Botões do sistema de design (ADR-113): pílulas de 44 ou 36 px e círculos só com ícone,
+// com estado de carregamento e área de toque de 48 dp sem mudar o desenho.
+import type { ButtonHTMLAttributes, MouseEvent, MouseEventHandler, ReactNode, Ref } from "react";
 import NextLink from "next/link";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { TOKENS_LAYOUT } from "@/theme/layout";
-import { cor, espaco, raio, tipo, transicaoCores } from "@/theme/sistema";
+import { cor, espaco, raio, sombraCurta, tipo, transicaoCores } from "@/theme/sistema";
 import { ESTILO_ALVO_TOQUE } from "./alvo-toque";
 
-export type VarianteBotao = "principal" | "contorno" | "texto" | "destrutivo";
-export type TamanhoBotao = "pequeno" | "medio" | "grande";
-
-const TAMANHO: Record<TamanhoBotao, { px: string; py: string; gap: string; tipo: CSSProperties }> =
-  {
-    grande: { px: "20px", py: espaco.sm, gap: espaco.sm, tipo: tipo.rotuloGrande },
-    medio: { px: espaco.lg, py: espaco.sm, gap: espaco.sm, tipo: tipo.rotuloMedio },
-    pequeno: { px: espaco.md, py: espaco.xs, gap: espaco.xs, tipo: tipo.rotuloPequeno },
-  };
+export type VarianteBotao = "principal" | "contorno" | "suave" | "texto" | "destrutivo";
+export type TamanhoBotao = "pequeno" | "medio";
 
 /** Sob o ponteiro, só o botão que responde muda de cor. */
 const REALCE = "&:hover:not(:disabled, [aria-disabled='true'])";
@@ -38,6 +24,7 @@ function estiloVariante(variante: VarianteBotao) {
         bgcolor: cor.primaria,
         color: cor.naPrimaria,
         border: 0,
+        boxShadow: sombraCurta,
         "@media (hover: hover)": {
           [REALCE]: {
             bgcolor: cor.primariaContainer,
@@ -50,6 +37,7 @@ function estiloVariante(variante: VarianteBotao) {
         bgcolor: cor.falta,
         color: cor.naFalta,
         border: 0,
+        boxShadow: sombraCurta,
         "@media (hover: hover)": {
           [REALCE]: { bgcolor: cor.erro, color: cor.naErro },
         },
@@ -70,8 +58,25 @@ function estiloVariante(variante: VarianteBotao) {
         bgcolor: cor.fundoControle,
         color: cor.naSuperficie,
         border: `1px solid ${cor.contornoVariante}`,
+        boxShadow: sombraCurta,
         "@media (hover: hover)": {
           [REALCE]: { bgcolor: cor.fundoControleRealce },
+        },
+        // Opção ligada de um grupo: o próprio aria-pressed muda o desenho.
+        "&&[aria-pressed='true']": {
+          bgcolor: cor.secundariaContainer,
+          color: cor.naSecundariaContainer,
+          borderColor: cor.primaria,
+          "@media (forced-colors: active)": { borderColor: "Highlight" },
+        },
+      };
+    case "suave":
+      return {
+        bgcolor: cor.fundoNeutro,
+        color: cor.naSuperficie,
+        border: 0,
+        "@media (hover: hover)": {
+          [REALCE]: { bgcolor: cor.fundoTrilha },
         },
       };
   }
@@ -98,7 +103,7 @@ const ESTILO_DESABILITADO_ICONE = {
 
 const ESTILO_FOCO = {
   "&:focus-visible": {
-    outline: `${TOKENS_LAYOUT.campo.foco}px solid ${cor.primaria}`,
+    outline: `${TOKENS_LAYOUT.controle.foco}px solid ${cor.primaria}`,
     outlineOffset: 2,
   },
   "@media (forced-colors: active)": {
@@ -136,11 +141,11 @@ export type BotaoProps = PropsComuns &
   };
 
 /** Indicador de progresso do tamanho do ícone, na cor do rótulo. */
-function Progresso({ tamanho }: { tamanho: number }) {
-  return <CircularProgress size={tamanho} thickness={5} color="inherit" aria-hidden="true" />;
+function Progresso() {
+  return <CircularProgress size={16} thickness={5} color="inherit" aria-hidden="true" />;
 }
 
-/** Botão do sistema: principal, contornado, de texto ou destrutivo tonal. */
+/** Botão do sistema: principal, contornado, suave, de texto ou destrutivo tonal. */
 export function Botao({
   variante = "contorno",
   tamanho = "medio",
@@ -161,8 +166,7 @@ export function Botao({
   // Ocupado ou indisponível, o botão ignora o toque sem perder o foco de quem o usou.
   const inerte = carregando || indisponivel === true;
   const usaLink = href !== undefined && !disabled && !inerte;
-  const medida = TAMANHO[tamanho];
-  const tamanhoIcone = tamanho === "pequeno" ? 14 : 15;
+  const pequeno = tamanho === "pequeno";
 
   return (
     <Box
@@ -181,19 +185,21 @@ export function Botao({
           display: larguraTotal ? "flex" : "inline-flex",
           boxSizing: "border-box",
           width: larguraTotal ? "100%" : undefined,
-          minHeight: TOKENS_LAYOUT.botao[tamanho],
+          minHeight: TOKENS_LAYOUT.controle[tamanho],
           alignItems: "center",
           justifyContent: "center",
-          gap: medida.gap,
-          px: medida.px,
-          py: medida.py,
-          borderRadius: raio.padrao,
-          ...medida.tipo,
+          gap: pequeno ? "6px" : espaco.sm,
+          px: pequeno ? "14px" : "19px",
+          py: espaco.xs,
+          borderRadius: raio.pilula,
+          ...tipo.rotuloGrande,
           textAlign: "center",
           textDecoration: "none",
-          whiteSpace: "nowrap",
           cursor: "pointer",
           flexShrink: 0,
+          // O rótulo só quebra quando não cabe na linha inteira.
+          maxWidth: "100%",
+          "& > .material-symbols-outlined": { flexShrink: 0, fontSize: pequeno ? 18 : 20 },
           ...transicaoCores,
           ...ESTILO_ALVO_TOQUE,
           ...estiloVariante(variante),
@@ -204,7 +210,7 @@ export function Botao({
       ]}
       {...props}
     >
-      {carregando ? <Progresso tamanho={tamanhoIcone} /> : icone}
+      {carregando ? <Progresso /> : icone}
       {children}
       {iconeFim}
     </Box>
@@ -233,7 +239,7 @@ const ESTILO_ICONE_TEXTO = {
   },
 } as const;
 
-/** Botão só com ícone: 36 ou 40 px, raio de 8, rótulo acessível e área de toque de 48 dp. */
+/** Botão redondo só com ícone: 44 ou 36 px, rótulo acessível e área de toque de 48 dp. */
 export function BotaoIcone({
   rotulo,
   icone,
@@ -252,7 +258,7 @@ export function BotaoIcone({
 }: BotaoIconeProps) {
   const desabilitado = disabled === true || carregando;
   const usaLink = href !== undefined && !desabilitado;
-  const lado = tamanho === "pequeno" ? TOKENS_LAYOUT.botao.pequeno : TOKENS_LAYOUT.botao.medio;
+  const lado = TOKENS_LAYOUT.controle[tamanho];
 
   return (
     <Box
@@ -273,9 +279,10 @@ export function BotaoIcone({
           width: lado,
           height: lado,
           p: 0,
-          borderRadius: raio.padrao,
+          borderRadius: raio.pilula,
           flexShrink: 0,
           cursor: "pointer",
+          "& > .material-symbols-outlined": { fontSize: tamanho === "pequeno" ? 18 : 20 },
           ...transicaoCores,
           ...ESTILO_ALVO_TOQUE,
           ...(variante === "texto" ? ESTILO_ICONE_TEXTO : estiloVariante(variante)),
@@ -288,7 +295,7 @@ export function BotaoIcone({
       ]}
       {...props}
     >
-      {carregando ? <Progresso tamanho={16} /> : icone}
+      {carregando ? <Progresso /> : icone}
       {children}
     </Box>
   );

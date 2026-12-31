@@ -32,6 +32,7 @@ import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { rotuloContagem } from "@/components/resumo-semanal/base";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
 import { Simbolo } from "../ui/mui/simbolo";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface Props {
   tipo: "saida" | "entrada";
@@ -53,18 +54,6 @@ interface DadosMovimentacao {
 }
 
 const LIMITE_ALUNOS = 5;
-
-const ESTILO_LEITOR = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
 
 function BarrasDia({
   dias,
@@ -406,7 +395,7 @@ export function VistaResumoMovimentacoes({
       </Box>
       <Box sx={{ borderTop: 1, borderColor: "divider", p: 2 }}>
         <Stack spacing={2}>
-          <Typography component="p" role="status" aria-live="polite" sx={ESTILO_LEITOR}>
+          <Typography component="p" role="status" aria-live="polite" sx={somenteLeitor}>
             {carga.anuncio}
           </Typography>
           <Stack
@@ -570,7 +559,7 @@ export function VistaResumoMovimentacoes({
                             }),
                             "&:hover": { backgroundColor: "action.selected" },
                             "&:focus-visible": {
-                              outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
+                              outline: `${TOKENS_LAYOUT.controle.foco}px solid ${tema.vars.palette.primary.main}`,
                               outlineOffset: 2,
                             },
                           })}
@@ -701,7 +690,7 @@ export function VistaResumoMovimentacoes({
                   <Stack spacing={1.5}>
                     <TableContainer>
                       <Table size="small" aria-label="Alunos com mais registros na semana">
-                        <Box component="caption" sx={ESTILO_LEITOR}>
+                        <Box component="caption" sx={somenteLeitor}>
                           Alunos com mais registros na semana
                         </Box>
                         <TableHead>

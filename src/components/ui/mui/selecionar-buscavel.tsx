@@ -6,7 +6,6 @@ import Autocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { normalizar } from "@/domain/frequencia";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { useCampo } from "./campo";
 import type { OpcaoSelecionar } from "./selecionar";
 
@@ -99,27 +98,14 @@ export function SelecionarBuscavel({
         listbox: {
           "aria-label": "Opções",
           sx: {
-            maxHeight: 320,
+            // Em tela baixa a lista encolhe para caber de um dos lados do campo.
+            maxHeight: "min(320px, 40vh)",
             ...(quebrarRotulosDasOpcoes && {
               "& .MuiAutocomplete-option": { whiteSpace: "normal", overflowWrap: "anywhere" },
             }),
           },
         },
       }}
-      sx={(tema) => ({
-        width: "100%",
-        "& .MuiOutlinedInput-root": {
-          minHeight: TOKENS_LAYOUT.campo.medio,
-          borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-          "&.MuiAutocomplete-inputRoot": { paddingBlock: 0 },
-        },
-        "& .MuiOutlinedInput-notchedOutline": {
-          borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-        },
-        "& .MuiOutlinedInput-root.Mui-focused": {
-          boxShadow: `0 0 0 ${TOKENS_LAYOUT.campo.foco}px color-mix(in srgb, ${tema.vars.palette.primary.main} 24%, transparent)`,
-        },
-      })}
       renderInput={(params) => {
         const htmlInput = params.slotProps.htmlInput;
         const idsDescricao = [htmlInput["aria-describedby"], campo?.descritoPor]

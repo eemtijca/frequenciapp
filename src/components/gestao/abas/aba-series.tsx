@@ -212,7 +212,7 @@ export default function AbaSeries({ series, onMudanca }: Props) {
         titulo={emEdicao ? "Editar série" : "Nova série"}
         acoes={
           <>
-            <Botao variante="texto" onClick={() => setDialogoAberto(false)}>
+            <Botao variante="suave" onClick={() => setDialogoAberto(false)}>
               Cancelar
             </Botao>
             <Botao variante="principal" carregando={enviando} onClick={() => void submeter()}>
@@ -263,11 +263,10 @@ export default function AbaSeries({ series, onMudanca }: Props) {
       <DialogoConfirmacao
         aberto={excluirAlvo !== null}
         titulo={`Excluir a série ${excluirAlvo?.nome ?? ""}?`}
-        quebrarTitulo
         descricao="A exclusão só é possível quando a série não tem turmas."
         rotuloConfirmar="Excluir"
         destrutivo
-        operacaoEmAndamento={excluirAlvo !== null && chaveAtiva === excluirAlvo.id}
+        ocupado={excluirAlvo !== null && chaveAtiva === excluirAlvo.id}
         onConfirmar={() => {
           const alvo = excluirAlvo;
           setExcluirAlvo(null);

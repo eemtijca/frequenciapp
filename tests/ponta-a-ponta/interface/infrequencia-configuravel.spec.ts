@@ -6,7 +6,7 @@ import {
 import { expect, test } from "@playwright/test";
 import type { Configuracoes } from "@/domain/frequencia";
 import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
-import { selecionarAcaoConfiguracoes } from "../helpers/configuracoes";
+import { salvarConfiguracoes, selecionarAcaoConfiguracoes } from "../helpers/configuracoes";
 
 test.use({ serviceWorkers: "block" });
 
@@ -29,15 +29,7 @@ test("a Gestão grava os limites de infrequência e a API devolve os valores", a
     await page.locator("#infrequencia-atencao").fill("5");
     await page.locator("#infrequencia-critica").fill("15");
 
-    await page
-      .getByRole("banner")
-      .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
-      .click();
-    const dialogo = page.getByRole("alertdialog");
-    await expect(dialogo).toBeVisible();
-    await dialogo.getByRole("button", { name: "Salvar configurações", exact: true }).click();
-    await expect(dialogo).toBeHidden({ timeout: 30_000 });
-
+    await salvarConfiguracoes(page);
     const depois = (await (await page.request.get("/api/configuracoes")).json()) as {
       configuracoes: Configuracoes;
     };

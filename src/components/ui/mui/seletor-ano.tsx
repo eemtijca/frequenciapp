@@ -4,7 +4,6 @@
 import { useMemo } from "react";
 import Autocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { useCampo } from "./campo";
 
 export const ANO_MINIMO = 1900;
@@ -65,19 +64,6 @@ export function SeletorAno({
         paper: { sx: { mt: 0.5 } },
         listbox: { sx: { maxHeight: 320 } },
       }}
-      sx={(tema) => ({
-        width: "100%",
-        "& .MuiOutlinedInput-root": {
-          minHeight: TOKENS_LAYOUT.campo.medio,
-          borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-        },
-        "& .MuiOutlinedInput-notchedOutline": {
-          borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-        },
-        "& .MuiOutlinedInput-root.Mui-focused": {
-          boxShadow: `0 0 0 ${TOKENS_LAYOUT.campo.foco}px color-mix(in srgb, ${tema.vars.palette.primary.main} 24%, transparent)`,
-        },
-      })}
       renderInput={(params) => (
         <TextField
           {...params}

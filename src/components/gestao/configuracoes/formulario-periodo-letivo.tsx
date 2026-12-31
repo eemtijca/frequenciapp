@@ -77,7 +77,6 @@ export default function FormularioPeriodoLetivo({ ano, periodo, desabilitado, on
             valor={data.valor}
             min={`${ano}-01-01`}
             max={`${ano}-12-31`}
-            mostrarSelo={false}
             rotuloAcessivel={data.rotulo}
             rotulo={rotuloData(data.valor)}
             disabled={desabilitado}

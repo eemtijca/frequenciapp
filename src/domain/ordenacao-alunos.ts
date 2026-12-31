@@ -1,4 +1,13 @@
-// Ordena a chamada de cada turma em português, mantendo os inativos após os ativos.
+// Ordem dos alunos na chamada: a comparação que as listas usam e a ordenação alfabética do cadastro.
+
+/** A posição do cadastro decide; no empate, o nome. */
+export function compararNaChamada(
+  a: { ordem: number; nome: string },
+  b: { ordem: number; nome: string },
+): number {
+  return a.ordem - b.ordem || a.nome.localeCompare(b.nome, "pt-BR");
+}
+
 export interface AlunoParaOrdenacao {
   id: string;
   nome: string;
@@ -7,7 +16,10 @@ export interface AlunoParaOrdenacao {
   ativo: boolean;
 }
 
-/** Devolve somente as mudanças de numeração, sem alterar cadastro ou vínculos. */
+/**
+ * Ordena cada turma por nome, com os inativos após os ativos, e devolve somente as mudanças de
+ * numeração, sem alterar cadastro ou vínculos.
+ */
 export function planejarOrdenacaoAlunos(alunos: readonly AlunoParaOrdenacao[]) {
   const grupos = new Map<string, AlunoParaOrdenacao[]>();
   for (const aluno of alunos) {

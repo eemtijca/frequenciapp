@@ -17,7 +17,6 @@ import type {
 import {
   horaNoFuso,
   rotuloData,
-  rotuloDiaSemana,
   MOMENTOS_SAIDA,
   partesDoMotivo,
   rotuloMomento,
@@ -28,21 +27,20 @@ import { useAcoesPorChave } from "@/lib/use-acao-unica";
 import { useAvisosDaSessao } from "@/lib/avisos";
 
 import { FormularioPadrao } from "@/components/layout/formulario-padrao";
-import { AtualizadoDaVisao } from "@/components/ui/mui/atualizado-em";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { CamposMovimentacao } from "@/components/movimentacoes/campos-movimentacao";
-import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { VistaResumoMovimentacoes } from "@/components/movimentacoes/resumo-semana-movimentacoes";
-import { DialogoConfirmarMovimentacao } from "@/components/movimentacoes/dialogo-confirmar-movimentacao";
+import { ListaDados } from "@/components/ui/mui/lista-dados";
 import { HistoricoDiarioMovimentacoes } from "@/components/movimentacoes/historico-diario-movimentacoes";
 import { useHistoricoDiario } from "@/components/movimentacoes/use-historico-movimentacoes";
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { useMinutoCorrente } from "@/lib/use-relogio";
 import { Simbolo } from "../ui/mui/simbolo";
+import { NavegacaoDia } from "@/components/ui/navegacao-periodo";
 
 interface Props {
   diaCorrente: string;
@@ -55,25 +53,6 @@ interface Props {
   atualizacao?: number;
 }
 const OPCOES_MOMENTO = MOMENTOS_SAIDA.map((item) => ({ valor: item.codigo, rotulo: item.rotulo }));
-
-const ESTILO_LEITOR = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
-
-const ESTILO_NAVEGACAO = {
-  width: 44,
-  height: "auto",
-  minHeight: 44,
-  flexShrink: 0,
-} as const;
 
 function IndicadorCarregando({ texto }: { texto: string }) {
   return (
@@ -129,7 +108,9 @@ export default function VistaEntradas({
   const [erro, setErro] = useState("");
   const [versao, setVersao] = useState(0);
   const [remover, setRemover] = useState<EntradaAtrasada | null>(null);
-  const [verDomingo, setVerDomingo] = useState(false);
+  /** Domingo com a lista aberta abaixo do resumo; trocar de dia fecha a lista. */
+  const [domingoAberto, setDomingoAberto] = useState<string | null>(null);
+  const verDomingo = nav.domingo !== null && domingoAberto === nav.domingo;
   const [entradasDomingo, setEntradasDomingo] = useState<EntradaAtrasada[]>([]);
   const [carregandoDomingo, setCarregandoDomingo] = useState(false);
   const { leitura, reler } = useHistoricoDiario(
@@ -221,11 +202,6 @@ export default function VistaEntradas({
         })),
     [alunos, dia, turma, turmasPorId],
   );
-  function escolherDia(valor: string) {
-    setErro("");
-    nav.escolherDia(valor);
-  }
-
   function validarEntrada(): boolean {
     if (!alunoId || !momento || !responsavelCodigo) {
       setErro("Escolha o aluno, o momento da entrada e o responsável.");
@@ -297,59 +273,14 @@ export default function VistaEntradas({
       component="section"
       aria-label="Entradas atrasadas"
     >
-      <Typography component="h1" sx={ESTILO_LEITOR}>
-        Entradas atrasadas
-      </Typography>
-      <Stack spacing={1} useFlexGap>
-        <Stack direction="row" spacing={1} sx={{ alignItems: "stretch" }}>
-          <BotaoIcone
-            rotulo="Dia anterior"
-            variante="contorno"
-            icone={<Simbolo nome="chevron_left" />}
-            sx={ESTILO_NAVEGACAO}
-            disabled={executando}
-            onClick={() => {
-              setVerDomingo(false);
-              nav.anterior();
-            }}
-          />
-          <Box sx={{ minWidth: 0, flex: 1, display: "flex", "& > button": { flex: 1 } }}>
-            <SeletorPeriodo
-              id="entrada-dia"
-              modo="dia"
-              valor={nav.resumo ? (nav.domingo ?? "") : dia}
-              max={diaCorrente}
-              calendarioSemanal
-              mostrarSelo={!nav.resumo}
-              rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Data da entrada"}
-              rotulo={nav.resumo ? (nav.rotuloResumo ?? "") : dia.split("-").reverse().join("/")}
-              detalhe={nav.resumo ? "semana" : rotuloDiaSemana(dia).replace("-feira", "")}
-              disabled={executando}
-              onAbertoChange={setCalendarioAberto}
-              onValor={(proximo) => {
-                setVerDomingo(false);
-                escolherDia(proximo);
-              }}
-            />
-          </Box>
-          <BotaoIcone
-            rotulo="Dia seguinte"
-            variante="contorno"
-            icone={<Simbolo nome="chevron_right" />}
-            sx={ESTILO_NAVEGACAO}
-            disabled={executando || nav.seguinteDesabilitado}
-            onClick={() => {
-              setVerDomingo(false);
-              nav.seguinte();
-            }}
-          />
-        </Stack>
-        {!nav.resumo && (
-          <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-            <AtualizadoDaVisao fuso={fuso} sx={{ whiteSpace: "normal" }} />
-          </Box>
-        )}
-      </Stack>
+      <NavegacaoDia
+        id="entrada-dia"
+        nav={nav}
+        max={diaCorrente}
+        rotuloAcessivel="Data da entrada"
+        disabled={executando}
+        onAbertoChange={setCalendarioAberto}
+      />
       {nav.resumo && nav.semana ? (
         <VistaResumoMovimentacoes
           tipo="entrada"
@@ -364,14 +295,13 @@ export default function VistaEntradas({
           onAbrirDia={(proximo) => {
             setTurma("");
             setAlunoId("");
-            setVerDomingo(false);
             nav.escolherDia(proximo);
           }}
           onVerDomingo={() => {
             setTurma("");
             setAlunoId("");
             setCarregandoDomingo(true);
-            setVerDomingo(true);
+            setDomingoAberto(nav.domingo);
           }}
         />
       ) : null}
@@ -394,7 +324,7 @@ export default function VistaEntradas({
               <Typography component="h2" variant="h6" sx={{ fontWeight: 600 }}>
                 Entradas de {rotuloData(nav.domingo)}
               </Typography>
-              <Botao variante="texto" onClick={() => setVerDomingo(false)}>
+              <Botao variante="texto" onClick={() => setDomingoAberto(null)}>
                 Voltar ao resumo
               </Botao>
             </Stack>
@@ -562,39 +492,32 @@ export default function VistaEntradas({
           />
         </>
       )}
-      <DialogoConfirmarMovimentacao
+      <DialogoConfirmacao
         aberto={confirmacaoAberta}
-        onAbrir={setConfirmacaoAberta}
+        onCancelar={() => setConfirmacaoAberta(false)}
+        rotuloCancelar="Revisar"
         titulo="Registrar entrada?"
         descricao="Confira os dados antes de registrar. Depois de salvo, o lançamento aparece na lista do dia e nos relatórios."
         rotuloConfirmar="Registrar entrada"
         onConfirmar={() => void registrarEntrada()}
-        itens={[
-          { rotulo: "Aluno", valor: alunoConfirmacao?.nome ?? "" },
-          {
-            rotulo: "Turma",
-            valor: alunoConfirmacao ? (turmasPorId.get(alunoConfirmacao.turmaId) ?? "") : "",
-          },
-          { rotulo: "Dia", valor: rotuloData(dia) },
-          { rotulo: "Momento", valor: momento ? rotuloMomento(momento) : "" },
-          { rotulo: "Horário", valor: horarioEfetivo },
-          { rotulo: "Justificativa", valor: justificativaConfirmacao },
-          {
-            rotulo: "Observação",
-            valor: formaJustificativa === "catalogo" ? observacao.trim() : "",
-          },
-          { rotulo: "Responsável", valor: responsavelConfirmacao },
-        ]}
-      />
+      >
+        <ListaDados
+          itens={[
+            ["Aluno", alunoConfirmacao?.nome],
+            ["Turma", turmasPorId.get(alunoConfirmacao?.turmaId ?? "")],
+            ["Dia", rotuloData(dia)],
+            ["Momento", momento && rotuloMomento(momento)],
+            ["Horário", horarioEfetivo],
+            ["Justificativa", justificativaConfirmacao],
+            ["Observação", formaJustificativa === "catalogo" ? observacao.trim() : ""],
+            ["Responsável", responsavelConfirmacao],
+          ]}
+        />
+      </DialogoConfirmacao>
       <DialogoConfirmacao
         aberto={Boolean(remover)}
         titulo="Remover esta entrada?"
-        descricao={
-          <>
-            O registro de {remover?.nome ?? "aluno"} será removido do aplicativo para correção. A
-            chamada e as linhas já enviadas à planilha serão preservadas.
-          </>
-        }
+        descricao={`O registro de ${remover?.nome ?? "aluno"} será removido do aplicativo para correção. A chamada e as linhas já enviadas à planilha serão preservadas.`}
         onConfirmar={() => {
           if (!remover) return;
           const alvo = remover;
@@ -610,7 +533,7 @@ export default function VistaEntradas({
         }}
         rotuloConfirmar="Remover entrada"
         destrutivo
-        operacaoEmAndamento={executando}
+        ocupado={executando}
       />
     </Box>
   );

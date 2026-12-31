@@ -1,4 +1,4 @@
-// Primitivas restantes da Fase 2: busca, atualização, carrossel, opções e rodapé.
+// Primitivas restantes da Fase 2: busca, atualização, carrossel e opções.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, type ReactNode } from "react";
@@ -7,7 +7,6 @@ import { ThemeProvider } from "@mui/material/styles";
 import { semEstilos } from "../../helpers/html";
 import { describe, expect, it } from "vitest";
 import { tema } from "@/theme/tema";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { ProvedorAtualizacao } from "@/components/atualizacao/contexto-atualizacao";
 import { BarraBusca, type BarraBuscaProps } from "@/components/ui/mui/barra-busca";
 import { BotaoAtualizar, type BotaoAtualizarProps } from "@/components/ui/mui/botao-atualizar";
@@ -17,7 +16,6 @@ import {
   type ItemCarrossel,
 } from "@/components/ui/mui/carrossel-cartoes";
 import { GrupoOpcoes, type GrupoOpcoesProps } from "@/components/ui/mui/grupo-opcoes";
-import { PainelAcoes, type PainelAcoesProps } from "@/components/ui/mui/painel-acoes";
 
 const DIRETORIO = path.resolve(process.cwd(), "src/components/ui/mui");
 const ARQUIVOS = [
@@ -25,7 +23,6 @@ const ARQUIVOS = [
   "botao-atualizar.tsx",
   "carrossel-cartoes.tsx",
   "grupo-opcoes.tsx",
-  "painel-acoes.tsx",
 ] as const;
 
 type ValorGrupo = "presente" | "falta" | "justificada";
@@ -68,10 +65,6 @@ function renderizarCarrossel(props: CarrosselCartoesProps): string {
 
 function renderizarGrupo(props: GrupoOpcoesProps<ValorGrupo>): string {
   return renderizar(createElement(GrupoOpcoes<ValorGrupo>, props));
-}
-
-function renderizarPainel(props: PainelAcoesProps): string {
-  return renderizar(createElement(PainelAcoes, props));
 }
 
 const ITENS: ItemCarrossel[] = [
@@ -132,10 +125,15 @@ describe("BarraBusca", () => {
     expect(html).not.toContain('aria-label="Limpar busca"');
   });
 
-  it("mantém a altura de alvo de toque e as cores do tema", () => {
+  it("tem a altura dos demais campos e dispensa o preenchimento automático", () => {
+    const html = renderizarBusca({
+      id: "busca-turmas",
+      valor: "",
+      onValor: () => {},
+      placeholder: "Buscar turma",
+    });
+    expect(html).toContain("min-height:44px");
     const texto = fonte("barra-busca.tsx");
-    expect(texto).toContain("TOKENS_LAYOUT.alvoToque");
-    expect(texto).toContain("theme.vars");
     expect(texto).toContain('type="search"');
     expect(texto).toContain('autoComplete="off"');
   });
@@ -279,49 +277,15 @@ describe("GrupoOpcoes", () => {
     expect(html).toContain("disabled");
   });
 
-  it("usa ToggleButtonGroup e o alvo de 48 dp", () => {
+  it("usa a semântica de rádio, o teclado e o alvo de 48 dp", () => {
     const texto = fonte("grupo-opcoes.tsx");
-    expect(texto).toContain("ToggleButtonGroup");
     expect(texto).toContain('role="radiogroup"');
     expect(texto).toContain('role="radio"');
     expect(texto).toContain("aria-checked={selecionada}");
     expect(texto).toContain("onKeyDown={aoTeclar}");
     expect(texto).toContain("ArrowRight");
     expect(texto).toContain("Home");
-    expect(texto).toContain("TOKENS_LAYOUT.alvoToque");
-  });
-});
-
-describe("PainelAcoes", () => {
-  it("renderiza o rodapé rotulado com as ações recebidas", () => {
-    const html = renderizarPainel({
-      rotulo: "Ações da chamada",
-      children: createElement("button", { type: "button" }, "Salvar chamada"),
-    });
-
-    expect(html).toContain("<footer");
-    expect(html).toContain('aria-label="Ações da chamada"');
-    expect(html).toContain('data-fixo="false"');
-    expect(html).toContain("Salvar chamada");
-  });
-
-  it("marca o comportamento fixo quando solicitado", () => {
-    const html = renderizarPainel({
-      rotulo: "Ações da chamada",
-      fixo: true,
-      children: createElement("button", { type: "button" }, "Salvar chamada"),
-    });
-    expect(html).toContain('data-fixo="true"');
-  });
-
-  it("aplica área segura e posição fixa apenas na variante presa", () => {
-    const texto = fonte("painel-acoes.tsx");
-    expect(texto).toContain("safe-area-inset-bottom");
-    expect(texto).toContain("safe-area-inset-left");
-    expect(texto).toContain("safe-area-inset-right");
-    expect(texto).toContain('position: "fixed"');
-    expect(texto).toContain("TOKENS_LAYOUT.cartao.padding");
-    expect(texto).toContain("theme.vars");
+    expect(texto).toContain("ESTILO_ALVO_TOQUE");
   });
 });
 
@@ -343,17 +307,10 @@ describe("restrições estáticas das primitivas restantes", () => {
     }
   });
 
-  it("usa os tokens de layout e as variáveis do tema nos cinco arquivos", () => {
+  it("tira as cores do tema, sem valor fixo no componente", () => {
     for (const arquivo of ARQUIVOS) {
-      const conteudo = fonte(arquivo);
-      if (arquivo === "botao-atualizar.tsx") {
-        expect(conteudo).toContain("BotaoIcone");
-        continue;
-      }
-      expect(conteudo, `${arquivo} deve usar tokens de layout`).toContain("TOKENS_LAYOUT");
-      expect(conteudo, `${arquivo} deve usar theme.vars`).toContain("theme.vars");
+      expect(fonte(arquivo), arquivo).not.toMatch(/#[\da-f]{3,8}\b|\brgba?\(/i);
     }
-    expect(TOKENS_LAYOUT.alvoToque).toBe(48);
   });
 });
 

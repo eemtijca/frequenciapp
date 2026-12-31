@@ -198,7 +198,7 @@ export default function SecaoFilaTrabalhos() {
           {erro ? (
             <AlertaCompacto variante="indisponivel" descricao={erro} tamanho="linha" />
           ) : null}
-          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
             <Botao
               type="button"
               variante="contorno"
@@ -264,6 +264,7 @@ export default function SecaoFilaTrabalhos() {
                     <Stack
                       direction="row"
                       spacing={1}
+                      useFlexGap
                       sx={{ alignItems: "center", flexWrap: "wrap" }}
                     >
                       <Typography variant="subtitle2">{ROTULO_TIPO[item.tipo]}</Typography>
@@ -341,52 +342,45 @@ export default function SecaoFilaTrabalhos() {
       <DialogoConfirmacao
         aberto={resolucao !== null}
         titulo="Resolver conferência"
-        descricao={
-          <Stack spacing={2}>
-            <Typography variant="body2">
-              Registre o resultado verificado na planilha. Indeterminado mantém o preparo bloqueado.
-              Não aplicado só é liberado quando a tentativa anterior não pode mais concluir.
-            </Typography>
-            <GrupoOpcoes<ResultadoConferencia>
-              rotulo="Resultado da conferência"
-              valor={resolucao?.resultado ?? "indeterminado"}
-              opcoes={[
-                { valor: "aplicado", rotulo: "Aplicado" },
-                { valor: "indeterminado", rotulo: "Indeterminado" },
-                {
-                  valor: "nao_aplicado",
-                  rotulo: "Não aplicado",
-                  disabled:
-                    !resolucao || !evidenciaConclusivaDeNaoAplicado(resolucao.item.erroCodigo),
-                },
-              ]}
-              onValor={(resultado) =>
-                setResolucao((atual) => (atual ? { ...atual, resultado } : atual))
-              }
-            />
-            <Campo
-              id="conferencia-evidencia"
-              rotulo="Evidência"
-              descricao="Opcional, sem nome de aluno. Exemplo: aba conferida na planilha."
-            >
-              <CampoTexto
-                valor={resolucao?.evidencia ?? ""}
-                onValor={(evidencia) =>
-                  setResolucao((atual) => (atual ? { ...atual, evidencia } : atual))
-                }
-                maxLength={300}
-              />
-            </Campo>
-          </Stack>
-        }
+        descricao="Registre o resultado verificado na planilha. Indeterminado mantém o preparo bloqueado. Não aplicado só é liberado quando a tentativa anterior não pode mais concluir."
         rotuloConfirmar="Registrar resultado"
         destrutivo={resolucao?.resultado === "nao_aplicado"}
-        operacaoEmAndamento={resolucao !== null && chaveAtiva === `resolver:${resolucao.item.id}`}
+        ocupado={resolucao !== null && chaveAtiva === `resolver:${resolucao.item.id}`}
         onConfirmar={() => {
           if (resolucao) resolver(resolucao.item, resolucao.resultado, resolucao.evidencia);
         }}
         onCancelar={() => setResolucao(null)}
-      />
+      >
+        <GrupoOpcoes<ResultadoConferencia>
+          rotulo="Resultado da conferência"
+          valor={resolucao?.resultado ?? "indeterminado"}
+          opcoes={[
+            { valor: "aplicado", rotulo: "Aplicado" },
+            { valor: "indeterminado", rotulo: "Indeterminado" },
+            {
+              valor: "nao_aplicado",
+              rotulo: "Não aplicado",
+              disabled: !resolucao || !evidenciaConclusivaDeNaoAplicado(resolucao.item.erroCodigo),
+            },
+          ]}
+          onValor={(resultado) =>
+            setResolucao((atual) => (atual ? { ...atual, resultado } : atual))
+          }
+        />
+        <Campo
+          id="conferencia-evidencia"
+          rotulo="Evidência"
+          descricao="Opcional, sem nome de aluno. Exemplo: aba conferida na planilha."
+        >
+          <CampoTexto
+            valor={resolucao?.evidencia ?? ""}
+            onValor={(evidencia) =>
+              setResolucao((atual) => (atual ? { ...atual, evidencia } : atual))
+            }
+            maxLength={300}
+          />
+        </Campo>
+      </DialogoConfirmacao>
     </Box>
   );
 }

@@ -8,7 +8,6 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent,
-  type ReactNode,
   type RefObject,
 } from "react";
 import Box from "@mui/material/Box";
@@ -28,12 +27,15 @@ import {
   ehDomingo,
   mesSeguinte,
   nomeDoMes,
+  rotuloDataPorExtenso,
+  rotuloDiaCurto,
+  rotuloDiaSemana,
   rotuloMes,
 } from "@/domain/frequencia";
 import { obterRaizFlutuante } from "@/theme/camada-modal";
 import { TOKENS_LAYOUT } from "@/theme/layout";
-import { cor, raio, tipo } from "@/theme/sistema";
 import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
+import { Botao, BotaoIcone } from "./mui/botao";
 import { GatilhoCampo } from "./mui/gatilho-campo";
 import { Simbolo } from "./mui/simbolo";
 
@@ -46,17 +48,8 @@ interface Props {
   atual?: string;
   disabled?: boolean;
   rotuloAcessivel: string;
-  rotulo: string;
-  /** Data curta, como "Hoje, 11 nov": o controle vira um campo, com as setas à direita. */
-  texto?: string;
-  detalhe?: string;
-  mostrarSelo?: boolean;
-  /** Ícone de calendário antes da data, como no Painel da referência. */
-  comIcone?: boolean;
-  /** Altura do gatilho a partir de lg: 36 px na Chamada e 40 px no Painel. */
-  alturaDesktop?: 36 | 40 | typeof ALTURA_GATILHO;
-  /** O Painel usa a superfície opaca de cartão no seletor de data. */
-  fundoDeCartao?: boolean;
+  /** Texto do campo quando não é o período escolhido por extenso, como o intervalo do resumo. */
+  rotulo?: string;
   /** Calendário de segunda a sábado: o domingo não aparece e a navegação o pula. */
   semDomingo?: boolean;
   /** Calendário de segunda a domingo, com dias adjacentes e domingo de resumo. */
@@ -72,6 +65,8 @@ interface Props {
   aoHoje?: () => void;
   /** Hoje já está em foco: o atalho fica desabilitado. */
   hojeAtivo?: boolean;
+  /** No lugar do campo, um botão redondo com o ícone do calendário. */
+  soIcone?: boolean;
   /** Dias com chamada salva, com um ponto embaixo do número, e a legenda que explica o ponto. */
   salvos?: { dias: ReadonlySet<string>; legenda: string };
   /** Mês que o calendário aberto mostra, para a tela buscar os dias salvos. */
@@ -83,17 +78,6 @@ const SEMANAS = ["D", "S", "T", "Q", "Q", "S", "S"];
 const SEMANAS_SEGUNDA_DOMINGO = ["S", "T", "Q", "Q", "S", "S", "D"];
 const SEMANAS_SEM_DOMINGO = SEMANAS.slice(1);
 const MESES = Array.from({ length: 12 }, (_, indice) => indice + 1);
-const DIAS = [
-  ["domingo", "dom."],
-  ["segunda-feira", "seg."],
-  ["terça-feira", "ter."],
-  ["quarta-feira", "qua."],
-  ["quinta-feira", "qui."],
-  ["sexta-feira", "sex."],
-  ["sábado", "sáb."],
-] as const;
-
-const ALTURA_GATILHO = 44;
 const ALTURA_CELULA = 44;
 const LARGURA_PAINEL = "min(24rem, calc(100vw - 2rem))";
 /** Acompanha a cor do número, para aparecer também no dia escolhido. */
@@ -121,11 +105,6 @@ function paletaDoTema(theme: Theme) {
   return (theme.vars ?? theme).palette;
 }
 
-function corDoDia(theme: Theme, bloqueado: boolean) {
-  const palette = paletaDoTema(theme);
-  return bloqueado ? palette.text.disabled : palette.text.primary;
-}
-
 export function SeletorPeriodo({
   id,
   modo,
@@ -136,18 +115,13 @@ export function SeletorPeriodo({
   disabled,
   rotuloAcessivel,
   rotulo,
-  texto,
-  detalhe,
-  mostrarSelo = true,
-  comIcone = false,
-  alturaDesktop = ALTURA_GATILHO,
-  fundoDeCartao = false,
   semDomingo = false,
   calendarioSemanal = false,
   onAbertoChange,
   focoAoOcultarGatilho,
   aoHoje,
   hojeAtivo = false,
+  soIcone = false,
   salvos,
   onMesVisivel,
   onValor,
@@ -187,10 +161,21 @@ export function SeletorPeriodo({
     : null;
   const semPeriodoElegivel = piso !== null && piso > limite;
   const hojeDesabilitado = aoHoje ? hojeAtivo : valor === corrente || !elegivel(corrente);
-  const selo = mostrarSelo && valor === corrente ? (modo === "dia" ? "Hoje" : "Este mês") : "";
-  const diaDaSemana = DIAS.find(
-    ([nome]) => detalhe === nome || detalhe === nome.replace("-feira", ""),
-  );
+  const dataCompleta = valor.split("-").reverse().join("/");
+  // O ano só ocupa o campo quando não é o corrente.
+  const mesCurto = valor.slice(0, 4) === corrente.slice(0, 4) ? nomeDoMes(valor) : rotuloMes(valor);
+  const texto = rotulo ?? (modo === "dia" ? rotuloDiaCurto(valor, corrente) : mesCurto);
+  // O nome acessível começa pelo que está escrito no campo e sempre traz a data completa.
+  const nome = [
+    `${rotuloAcessivel}: ${modo === "mes" ? (rotulo ?? rotuloMes(valor)) : texto}`,
+    ...(modo === "mes"
+      ? [valor === corrente && "este mês"]
+      : rotulo === undefined
+        ? [dataCompleta, rotuloDiaSemana(valor)]
+        : [rotulo === dataCompleta && rotuloDiaSemana(valor)]),
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   useEffect(() => {
     if (!aberto) return;
@@ -363,92 +348,33 @@ export function SeletorPeriodo({
     setFoco(limitarFoco(`${proximoAno}-${foco.slice(5)}`));
   }
 
+  /** Dia ou mês da grade: o corrente em contorno e o escolhido em verde cheio. */
   function estilosCelula(
     theme: Theme,
-    selecionado: boolean,
-    bloqueado: boolean,
-    noDiaAtual: boolean,
-    foraDoMes: boolean,
-    domingoResumo: boolean,
+    {
+      selecionado,
+      bloqueado,
+      atual,
+      foraDoMes = false,
+    }: { selecionado: boolean; bloqueado: boolean; atual: boolean; foraDoMes?: boolean },
   ) {
     const palette = paletaDoTema(theme);
-    const base = {
+    return {
       position: "relative",
-      aspectRatio: "1 / 1",
       width: "100%",
       minWidth: 0,
       minHeight: ALTURA_CELULA,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
       border: "1px solid transparent",
-      borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-      backgroundColor: "transparent",
-      color: corDoDia(theme, bloqueado),
+      borderRadius: `${TOKENS_LAYOUT.controle.raio}px`,
+      color: foraDoMes && !atual ? palette.text.secondary : palette.text.primary,
       fontSize: theme.typography.body2.fontSize ?? "0.875rem",
-      fontWeight: selecionado || noDiaAtual ? 600 : 400,
-      lineHeight: 1,
-      transition: theme.transitions.create(["background-color", "border-color", "color"], {
-        duration: 100,
-      }),
+      fontWeight: selecionado || atual ? 600 : 400,
       "&:hover": bloqueado ? {} : { backgroundColor: palette.action.hover },
-      "&.Mui-focusVisible": {
-        outline: `${TOKENS_LAYOUT.campo.foco}px solid ${palette.primary.main}`,
-        outlineOffset: 2,
-      },
       "&.Mui-disabled": { color: palette.text.disabled, opacity: 1 },
-    };
-    return {
-      ...base,
-      ...(foraDoMes && !selecionado && !noDiaAtual && { color: palette.text.secondary }),
-      ...(domingoResumo &&
-        !selecionado && {
-          backgroundColor: palette.action.selected,
-        }),
-      ...(!selecionado &&
-        noDiaAtual && {
-          borderColor: palette.primary.main,
-          backgroundColor: palette.action.selected,
-          color: palette.text.primary,
-        }),
-      ...(selecionado && {
+      ...(atual && {
         borderColor: palette.primary.main,
-        backgroundColor: palette.primary.main,
-        color: palette.primary.contrastText,
-        "&:hover": { backgroundColor: palette.primary.dark },
+        backgroundColor: palette.action.selected,
       }),
-    };
-  }
-
-  function estilosMes(theme: Theme, selecionado: boolean, bloqueado: boolean, noMesAtual: boolean) {
-    const palette = paletaDoTema(theme);
-    return {
-      width: "100%",
-      minHeight: ALTURA_CELULA,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      border: "1px solid transparent",
-      borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-      backgroundColor: "transparent",
-      color: corDoDia(theme, bloqueado),
-      fontSize: theme.typography.body2.fontSize ?? "0.875rem",
-      fontWeight: selecionado || noMesAtual ? 600 : 400,
-      transition: theme.transitions.create(["background-color", "border-color", "color"], {
-        duration: 100,
-      }),
-      "&:hover": bloqueado ? {} : { backgroundColor: palette.action.hover },
-      "&.Mui-focusVisible": {
-        outline: `${TOKENS_LAYOUT.campo.foco}px solid ${palette.primary.main}`,
-        outlineOffset: 2,
-      },
-      "&.Mui-disabled": { color: palette.text.disabled, opacity: 1 },
-      ...(!selecionado &&
-        noMesAtual && {
-          borderColor: palette.primary.main,
-          backgroundColor: palette.action.selected,
-          color: palette.text.primary,
-        }),
       ...(selecionado && {
         borderColor: palette.primary.main,
         backgroundColor: palette.primary.main,
@@ -570,7 +496,6 @@ export function SeletorPeriodo({
               const bloqueado = !elegivel(dia);
               const foraDoMes = semanal && dia.slice(0, 7) !== mesVisivel;
               const noDiaAtual = dia === corrente;
-              const numero = Number(dia.slice(8));
               const salvo = salvos?.dias.has(dia) ?? false;
               return (
                 <ButtonBase
@@ -580,23 +505,31 @@ export function SeletorPeriodo({
                   tabIndex={!bloqueado && dia === foco ? 0 : -1}
                   disabled={bloqueado}
                   aria-pressed={selecionado}
-                  aria-label={`${numero} de ${nomeDoMes(dia.slice(0, 7)).toLowerCase()} de ${dia.slice(0, 4)}${domingoResumo ? ", resumo da semana anterior" : ""}${noDiaAtual ? ", hoje" : ""}${salvo ? ", chamada salva" : ""}${selecionado ? ", selecionado" : ""}`}
+                  aria-label={[
+                    rotuloDataPorExtenso(dia),
+                    domingoResumo && "resumo da semana anterior",
+                    noDiaAtual && "hoje",
+                    salvo && "chamada salva",
+                    selecionado && "selecionado",
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
                   onClick={() => escolher(dia)}
                   data-dia={dia}
                   data-fora-do-mes={foraDoMes ? "true" : undefined}
                   data-domingo-resumo={domingoResumo ? "true" : undefined}
-                  sx={(theme) =>
-                    estilosCelula(
-                      theme,
+                  sx={(theme) => ({
+                    aspectRatio: "1 / 1",
+                    ...(domingoResumo && { backgroundColor: "action.selected" }),
+                    ...estilosCelula(theme, {
                       selecionado,
                       bloqueado,
-                      noDiaAtual,
+                      atual: noDiaAtual,
                       foraDoMes,
-                      domingoResumo,
-                    )
-                  }
+                    }),
+                  })}
                 >
-                  {numero}
+                  {Number(dia.slice(8))}
                   {salvo && (
                     <Box
                       component="span"
@@ -648,7 +581,7 @@ export function SeletorPeriodo({
                 disabled={bloqueado}
                 aria-pressed={selecionado}
                 onClick={() => escolher(mes)}
-                sx={(theme) => estilosMes(theme, selecionado, bloqueado, noMesAtual)}
+                sx={(theme) => estilosCelula(theme, { selecionado, bloqueado, atual: noMesAtual })}
               >
                 {nomeDoMes(mes)}
               </ButtonBase>
@@ -668,185 +601,49 @@ export function SeletorPeriodo({
           pt: 1.5,
         }}
       >
-        <ButtonBase
-          type="button"
+        <Botao
+          variante="suave"
+          tamanho="pequeno"
           disabled={hojeDesabilitado}
           onClick={() => {
-            if (hojeDesabilitado) return;
-            if (aoHoje) {
-              aoHoje();
-              fechar(true);
-              return;
-            }
-            escolher(corrente);
+            if (!aoHoje) return escolher(corrente);
+            aoHoje();
+            fechar(true);
           }}
-          sx={(theme) => ({
-            minHeight: ALTURA_GATILHO,
-            px: 1.5,
-            borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-            color: paletaDoTema(theme).primary.main,
-            fontSize: theme.typography.body2.fontSize ?? "0.875rem",
-            fontWeight: 600,
-            "&:hover": { backgroundColor: paletaDoTema(theme).action.hover },
-            "&.Mui-disabled": { color: paletaDoTema(theme).text.disabled, opacity: 1 },
-          })}
         >
           {modo === "dia" ? "Hoje" : "Este mês"}
-        </ButtonBase>
-        <ButtonBase
-          type="button"
-          onClick={() => fechar(true)}
-          sx={(theme) => ({
-            minHeight: ALTURA_GATILHO,
-            px: 1.5,
-            borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-            color: paletaDoTema(theme).text.secondary,
-            fontSize: theme.typography.body2.fontSize ?? "0.875rem",
-            "&:hover": {
-              color: paletaDoTema(theme).text.primary,
-              backgroundColor: paletaDoTema(theme).action.hover,
-            },
-          })}
-        >
+        </Botao>
+        <Botao variante="texto" onClick={() => fechar(true)}>
           Fechar
-        </ButtonBase>
+        </Botao>
       </Stack>
     </Stack>
   );
 
-  const conteudoGatilho: ReactNode = (
-    <>
-      {/* Como na referência: data em mono e o selo Hoje em verde de presença. */}
-      {comIcone && (
-        <Simbolo nome="calendar_today" tamanho={18} sx={{ flexShrink: 0, color: cor.primaria }} />
-      )}
-      <Box
-        component="span"
-        className="numerais-tabulares"
-        sx={{
-          maxWidth: "100%",
-          minWidth: 0,
-          flexShrink: 0,
-          ...tipo.monoMedio,
-          // O controle herda a ampliação do texto; a data mantém a sua família mono.
-          fontSize: "inherit",
-          lineHeight: 18 / 13,
-          overflowWrap: "break-word",
-          fontVariantNumeric: "tabular-nums",
-        }}
-      >
-        {rotulo}
-      </Box>
-      {detalhe && (
-        <Box
-          component="span"
-          className="detalhe-data"
-          data-detalhe="true"
-          sx={{
-            maxWidth: "100%",
-            minWidth: 0,
-            flexShrink: 0,
-            ...tipo.corpoMedio,
-            color: cor.naSuperficieVariante,
-            overflowWrap: "break-word",
-          }}
-        >
-          {diaDaSemana ? (
-            <>
-              <Box component="span" sx={{ display: { "@224": "none" } }}>
-                {diaDaSemana[1]}
-              </Box>
-              <Box component="span" sx={{ display: { "@": "none", "@224": "inline" } }}>
-                {detalhe}
-              </Box>
-            </>
-          ) : (
-            detalhe
-          )}
-        </Box>
-      )}
-      {selo && (
-        <Box
-          component="span"
-          data-selo="true"
-          sx={{
-            maxWidth: "100%",
-            flexShrink: 0,
-            px: "8px",
-            py: "2px",
-            borderRadius: raio.pilula,
-            bgcolor: cor.presente,
-            color: cor.naPresente,
-            ...tipo.rotuloPequeno,
-            whiteSpace: "nowrap",
-            "@media (forced-colors: active)": { border: "1px solid CanvasText" },
-          }}
-        >
-          {selo}
-        </Box>
-      )}
-    </>
-  );
-
-  // O nome acessível começa pelo que está escrito no controle e sempre traz a data completa.
-  const partesDoNome = [texto, rotulo === texto ? "" : rotulo, diaDaSemana?.[0], texto ? "" : selo];
-  const propsDoGatilho = {
-    ref: gatilho,
-    id,
-    disabled: disabled || semPeriodoElegivel,
-    "aria-expanded": aberto,
-    "aria-label": `${rotuloAcessivel}: ${partesDoNome.filter(Boolean).join(", ")}`,
-    onClick: alternar,
-  };
-
   return (
     <>
-      {texto ? (
-        <GatilhoCampo {...propsDoGatilho}>{texto}</GatilhoCampo>
-      ) : (
-        <ButtonBase
-          {...propsDoGatilho}
-          type="button"
+      {soIcone ? (
+        <BotaoIcone
+          ref={gatilho}
+          id={id}
+          rotulo={nome}
+          icone={<Simbolo nome="calendar_month" />}
+          disabled={disabled || semPeriodoElegivel}
           aria-haspopup="dialog"
-          sx={(theme) => ({
-            containerType: "inline-size",
-            display: "flex",
-            width: "100%",
-            // Altura da referência no desktop; no celular o alvo segue a regra de toque.
-            minHeight: { xs: TOKENS_LAYOUT.alvoToque, lg: alturaDesktop },
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "center",
-            columnGap: 1,
-            rowGap: 0,
-            px: 1.5,
-            py: "2px",
-            border: `1px solid ${paletaDoTema(theme).bordaControle}`,
-            borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-            backgroundColor: fundoDeCartao ? cor.fundoCartao : "transparent",
-            color: paletaDoTema(theme).text.primary,
-            fontFamily: theme.typography.fontFamily,
-            fontSize: theme.typography.pxToRem(13),
-            fontWeight: 500,
-            transition: theme.transitions.create(["background-color", "border-color", "color"], {
-              duration: 100,
-            }),
-            "&:hover": {
-              backgroundColor: paletaDoTema(theme).action.hover,
-            },
-            "&.Mui-focusVisible": {
-              outline: `${TOKENS_LAYOUT.campo.foco}px solid ${paletaDoTema(theme).primary.main}`,
-              outlineOffset: 2,
-            },
-            "&.Mui-disabled": {
-              color: paletaDoTema(theme).text.disabled,
-              cursor: "not-allowed",
-              opacity: 0.7,
-            },
-          })}
+          aria-expanded={aberto}
+          onClick={alternar}
+        />
+      ) : (
+        <GatilhoCampo
+          ref={gatilho}
+          id={id}
+          disabled={disabled || semPeriodoElegivel}
+          aria-expanded={aberto}
+          aria-label={nome}
+          onClick={alternar}
         >
-          {conteudoGatilho}
-        </ButtonBase>
+          {texto}
+        </GatilhoCampo>
       )}
 
       <Popover
@@ -873,7 +670,7 @@ export function SeletorPeriodo({
               maxHeight: "calc(100dvh - 32px)",
               overflowY: "auto",
               pointerEvents: "auto",
-              borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
+              borderRadius: `${TOKENS_LAYOUT.controle.raio}px`,
               border: `1px solid ${paletaDoTema(theme).divider}`,
               backgroundImage: "none",
               boxShadow: theme.shadows[1],

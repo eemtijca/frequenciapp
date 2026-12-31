@@ -17,7 +17,7 @@ import { useAcaoUnica, useAcoesPorChave } from "@/lib/use-acao-unica";
 import type { Horario, Turma } from "@/domain/frequencia";
 import { DIAS_DA_SEMANA } from "@/domain/horarios-semanais";
 import { corpoAlteracao, corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
-import { Botao } from "@/components/ui/mui/botao";
+import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { Dialogo } from "@/components/ui/mui/dialogo";
@@ -26,7 +26,7 @@ import { Selecionar } from "@/components/ui/mui/selecionar";
 import { Selo } from "@/components/ui/mui/selo";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { SeletorHorario } from "@/components/ui/mui/seletor-horario";
-import { TOKENS_LAYOUT } from "@/theme/layout";
+import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
 import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Formulario {
@@ -51,20 +51,6 @@ interface ConfirmacaoAula {
   tipo: "ativar" | "excluir";
   aula: Horario;
 }
-
-const ESTILO_BOTAO_ICONE = {
-  minWidth: TOKENS_LAYOUT.alvoToque,
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-  padding: 0,
-  "&.MuiButton-root": {
-    minWidth: TOKENS_LAYOUT.alvoToque,
-    width: TOKENS_LAYOUT.alvoToque,
-    height: TOKENS_LAYOUT.alvoToque,
-    padding: 0,
-  },
-  "& .MuiButton-startIcon": { margin: 0 },
-} as const;
 
 interface CopiarGradeProps {
   destino: Turma;
@@ -248,7 +234,7 @@ function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: Copiar
         }
         rotuloConfirmar="Confirmar cópia"
         rotuloCancelar="Cancelar"
-        operacaoEmAndamento={executando}
+        ocupado={executando}
         onCancelar={() => {
           if (!executando) setConfirmando(false);
         }}
@@ -443,8 +429,8 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
       aberto={aberto}
       onFechar={() => onAbrir(false)}
       titulo={`Horários de ${turma?.rotulo ?? "turma"}`}
-      tamanho="grande"
-      fecharDesabilitado={ocupado}
+      telaCheiaNoCelular
+      ocupado={ocupado}
     >
       <Stack spacing={2} sx={{ minWidth: 0 }}>
         {aulas.length === 0 ? (
@@ -505,47 +491,33 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                         {aula.ativo ? "" : " · desativada"}
                       </Typography>
                     </Box>
-                    <Botao
+                    <BotaoIcone
                       variante="texto"
-                      type="button"
-                      aria-label={`Editar aula ${aula.ordem}`}
+                      rotulo={`Editar aula ${aula.ordem}`}
                       onClick={() => abrirEdicao(aula)}
                       disabled={ocupado}
                       icone={<Simbolo nome="edit" />}
-                      sx={ESTILO_BOTAO_ICONE}
                     />
-                    <Botao
+                    <BotaoIcone
                       variante="texto"
-                      type="button"
-                      aria-label={
-                        aula.ativo ? `Desativar aula ${aula.ordem}` : `Ativar aula ${aula.ordem}`
-                      }
+                      rotulo={`${aula.ativo ? "Desativar" : "Ativar"} aula ${aula.ordem}`}
                       disabled={ocupado}
                       icone={<Simbolo nome="power_settings_new" />}
                       onClick={(evento) => {
                         gatilhoConfirmacao.current = evento.currentTarget;
                         setConfirmacao({ tipo: "ativar", aula });
                       }}
-                      sx={ESTILO_BOTAO_ICONE}
                     />
-                    <Botao
+                    <BotaoIcone
                       variante="texto"
-                      type="button"
-                      aria-label={`Excluir aula ${aula.ordem}`}
+                      rotulo={`Excluir aula ${aula.ordem}`}
                       disabled={ocupado}
                       icone={<Simbolo nome="delete" />}
                       onClick={(evento) => {
                         gatilhoConfirmacao.current = evento.currentTarget;
                         setConfirmacao({ tipo: "excluir", aula });
                       }}
-                      sx={{
-                        ...ESTILO_BOTAO_ICONE,
-                        color: "falta.texto",
-                        "&.MuiButton-root": {
-                          ...ESTILO_BOTAO_ICONE["&.MuiButton-root"],
-                          color: "falta.texto",
-                        },
-                      }}
+                      sx={{ color: "falta.texto" }}
                     />
                   </ListItem>
                 ))}
@@ -562,25 +534,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
               onClick={abrirNova}
               disabled={aulas.length >= 99 || ocupado}
               icone={<Simbolo nome="add" />}
-              sx={{
-                alignSelf: "flex-start",
-                minHeight: TOKENS_LAYOUT.alvoToque,
-                height: TOKENS_LAYOUT.alvoToque,
-                border: "1px solid currentColor",
-                "&.MuiButton-root": {
-                  minHeight: TOKENS_LAYOUT.alvoToque,
-                  height: TOKENS_LAYOUT.alvoToque,
-                  border: "1px solid currentColor",
-                  "&:focus-visible": {
-                    outline: `${TOKENS_LAYOUT.campo.foco}px solid currentColor`,
-                    outlineOffset: 2,
-                  },
-                },
-                "&:focus-visible": {
-                  outline: `${TOKENS_LAYOUT.campo.foco}px solid currentColor`,
-                  outlineOffset: 2,
-                },
-              }}
+              sx={{ alignSelf: "flex-start" }}
             >
               Nova aula
             </Botao>
@@ -669,7 +623,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                       aria-label={dia.rotulo}
                       disabled={ocupado}
                       onChange={() => alternarDia(dia.valor)}
-                      sx={{ minWidth: TOKENS_LAYOUT.alvoToque, minHeight: TOKENS_LAYOUT.alvoToque }}
+                      sx={ESTILO_ALVO_TOQUE}
                     >
                       {dia.abreviacao}
                     </ToggleButton>
@@ -765,10 +719,10 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
         }
         rotuloCancelar="Cancelar"
         destrutivo={confirmacao?.tipo === "excluir"}
-        operacaoEmAndamento={confirmacao !== null && chaveAtiva === confirmacao.aula.id}
+        ocupado={confirmacao !== null && chaveAtiva === confirmacao.aula.id}
         onCancelar={() => setConfirmacao(null)}
         onConfirmar={confirmarAcao}
-        aposFechar={() => {
+        onFechado={() => {
           if (!retornoFoco.current) return;
           retornoFoco.current.confirmacaoSaiu = true;
           devolverFocoAposConfirmacao();

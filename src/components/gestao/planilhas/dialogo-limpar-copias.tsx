@@ -81,7 +81,21 @@ export function LimparCopiasPlanilha({
           if (!ocupado) fechar();
         }}
         titulo="Remover abas de backup"
-        tamanho="medio"
+        acoes={
+          <>
+            <Botao variante="suave" disabled={ocupado} onClick={fechar}>
+              Cancelar
+            </Botao>
+            <Botao
+              variante="destrutivo"
+              disabled={ocupado || !senha || frase.trim().toUpperCase() !== FRASE_MODO_COMPLETO}
+              carregando={ocupado}
+              onClick={() => void remover()}
+            >
+              Remover cópias
+            </Botao>
+          </>
+        }
       >
         <Stack spacing={2}>
           <Typography variant="body2">
@@ -128,20 +142,6 @@ export function LimparCopiasPlanilha({
               autoComplete="current-password"
             />
           </Campo>
-          <Stack direction="row" spacing={2} sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Botao type="button" variante="contorno" disabled={ocupado} onClick={fechar}>
-              Cancelar
-            </Botao>
-            <Botao
-              type="button"
-              variante="destrutivo"
-              disabled={ocupado || !senha || frase.trim().toUpperCase() !== FRASE_MODO_COMPLETO}
-              carregando={ocupado}
-              onClick={() => void remover()}
-            >
-              Remover cópias
-            </Botao>
-          </Stack>
         </Stack>
       </Dialogo>
     </>

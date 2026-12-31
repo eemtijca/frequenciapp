@@ -100,7 +100,6 @@ describe("tema Material UI", () => {
   it("registra as customizações de componentes, gráficos e seletores de data", () => {
     expect(tema.components?.MuiButton).toBeDefined();
     expect(tema.components?.MuiOutlinedInput).toBeDefined();
-    expect(tema.components?.MuiDialog).toBeDefined();
     expect(tema.components?.MuiTable).toBeDefined();
     expect(tema.components?.MuiTabs).toBeDefined();
     expect(tema.components?.MuiSwitch).toBeDefined();

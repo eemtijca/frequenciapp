@@ -27,8 +27,7 @@ import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
-import { DialogoPadrao } from "@/components/layout/dialogo-padrao";
-import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Dialogo } from "@/components/ui/mui/dialogo";
 import { Simbolo } from "../ui/mui/simbolo";
 
 const MapaDoLocal = lazy(() => import("@/components/provas/mapa-do-local"));
@@ -153,12 +152,12 @@ export function DialogoMapaLocal({
   });
 
   return (
-    <DialogoPadrao
+    <Dialogo
       aberto={aberto}
       onFechar={onFechar}
       titulo={titulo}
       descricao={descricao}
-      tamanho="grande"
+      telaCheiaNoCelular
       acoes={
         <>
           {ponto ? (
@@ -171,7 +170,7 @@ export function DialogoMapaLocal({
               Remover local do mapa
             </Botao>
           ) : null}
-          <Botao variante="texto" type="button" onClick={onFechar}>
+          <Botao variante="suave" type="button" onClick={onFechar}>
             Cancelar
           </Botao>
           <Botao
@@ -198,7 +197,6 @@ export function DialogoMapaLocal({
             carregando={buscando}
             disabled={buscando}
             onClick={() => void usarGps()}
-            sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
           >
             Usar minha localização
           </Botao>
@@ -282,6 +280,6 @@ export function DialogoMapaLocal({
           </Campo>
         </Box>
       </Stack>
-    </DialogoPadrao>
+    </Dialogo>
   );
 }

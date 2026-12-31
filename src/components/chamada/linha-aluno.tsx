@@ -18,6 +18,7 @@ import {
   type FaltaAluno,
   type Horario,
 } from "@/domain/frequencia";
+import { resumoDoMes } from "@/domain/relatorios";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { cor, espaco, raio, tabular, tipo, transicaoCores } from "@/theme/sistema";
@@ -72,8 +73,8 @@ function BotaoMarca({
       sx={(tema) => ({
         position: "relative",
         width: TOKENS_LAYOUT.alvoToque,
-        height: 44,
-        borderRadius: raio.padrao,
+        height: TOKENS_LAYOUT.controle.medio,
+        borderRadius: raio.pilula,
         border: "1px solid transparent",
         ...tipo.rotuloGrande,
         ...transicaoCores,
@@ -85,7 +86,7 @@ function BotaoMarca({
           ...(marca === "presente" && { borderColor: tema.vars.palette.success.main }),
         }),
         // O alvo chega a 48 px de altura sem encostar no botão vizinho.
-        "&::after": { content: '""', position: "absolute", inset: "-3px" },
+        "&::after": { content: '""', position: "absolute", inset: "-4px -3px" },
         "&.Mui-disabled": { opacity: 0.6 },
         "@media (forced-colors: active)": {
           borderColor: pressionado ? "Highlight" : "ButtonText",
@@ -138,8 +139,8 @@ function AulasDaFalta({
                 }
                 sx={{
                   minHeight: TOKENS_LAYOUT.alvoToque,
-                  px: espaco.md,
-                  borderRadius: raio.padrao,
+                  px: espaco.lg,
+                  borderRadius: raio.pilula,
                   border: `1px solid ${marcada ? cor.naFalta : cor.contornoVariante}`,
                   bgcolor: marcada ? cor.falta : cor.fundoCartao,
                   color: marcada ? cor.naFalta : cor.naSuperficie,
@@ -232,15 +233,6 @@ function CartaoJustificativa({
   );
 }
 
-/** Contagem curta do mês, como "No mês: 2 F, 1 FJ". */
-function textoDoMes(acumulado: AcumuladoAluno | undefined): string {
-  const partes = [
-    acumulado?.faltas ? `${acumulado.faltas} F` : "",
-    acumulado?.faltasJustificadas ? `${acumulado.faltasJustificadas} FJ` : "",
-  ].filter(Boolean);
-  return partes.length > 0 ? `No mês: ${partes.join(", ")}` : "";
-}
-
 export const LinhaAluno = memo(function LinhaAluno({
   alunoId,
   nome,
@@ -262,7 +254,10 @@ export const LinhaAluno = memo(function LinhaAluno({
   onAbrir,
 }: Props) {
   const marca: Marca = !falta ? "presente" : motivo ? "justificada" : "falta";
-  const mes = textoDoMes(acumulado);
+  const mes = resumoDoMes({
+    faltas: acumulado?.faltas,
+    justificadas: acumulado?.faltasJustificadas,
+  });
   const editando = Boolean(falta) && aberto && !bloqueado;
 
   const situacao = desistente

@@ -8,7 +8,7 @@ import type { SxProps, Theme } from "@mui/material/styles";
 import { BotaoIcone } from "@/components/ui/mui/botao";
 import { Simbolo } from "@/components/ui/mui/simbolo";
 import { espaco } from "@/theme/sistema";
-import { OpcoesAnimacoes, OpcoesTema, OpcoesZoom } from "./seletor-animacoes";
+import { PreferenciasAparencia } from "./preferencias-aparencia";
 
 export function SeletorAparencia({ sx }: { sx?: SxProps<Theme> }) {
   const [ancora, setAncora] = useState<HTMLElement | null>(null);
@@ -40,16 +40,9 @@ export function SeletorAparencia({ sx }: { sx?: SxProps<Theme> }) {
         <Box
           component="li"
           role="presentation"
-          sx={{
-            display: "grid",
-            gap: espaco.md,
-            width: "min(272px, calc(100vw - 32px))",
-            p: espaco.md,
-          }}
+          sx={{ width: "min(288px, calc(100vw - 32px))", p: espaco.md }}
         >
-          <OpcoesTema />
-          <OpcoesAnimacoes variante="ampla" />
-          <OpcoesZoom variante="ampla" />
+          <PreferenciasAparencia />
         </Box>
       </Menu>
     </>

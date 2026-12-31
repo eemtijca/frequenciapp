@@ -2,19 +2,18 @@
 
 // Adapta o slot de diálogo dos seletores de data e hora à camada superior nativa.
 import type { DialogProps } from "@mui/material/Dialog";
-import { SuperficieModal } from "./superficie-modal";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { ESTILO_ALVO_TOQUE } from "./alvo-toque";
+import { SuperficieModal } from "./superficie-modal";
 
-/** Botão que abre o seletor: visual de 40 px no campo de 40 px, com alvo de toque de 48 px. */
+/** Botão que abre o seletor: círculo pequeno dentro do campo, com alvo de toque de 48 px. */
 export const BOTAO_ABRIR_SELETOR = {
-  width: TOKENS_LAYOUT.campo.medio,
-  height: TOKENS_LAYOUT.campo.medio,
-  mr: "-4px",
-  "&::after": {
-    content: '""',
-    position: "absolute",
-    inset: `${(TOKENS_LAYOUT.campo.medio - TOKENS_LAYOUT.alvoToque) / 2}px`,
-  },
+  ...ESTILO_ALVO_TOQUE,
+  width: TOKENS_LAYOUT.controle.pequeno,
+  height: TOKENS_LAYOUT.controle.pequeno,
+  // Com o recuo padrão, sobravam 18 px para um ícone de 24, e o relógio saía cortado.
+  p: 0,
+  mr: "-6px",
 } as const;
 
 export function DialogoSeletor({

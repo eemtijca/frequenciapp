@@ -117,19 +117,8 @@ export function montarTurmaPlanilha(
   rotuloDaTurma: (id: string) => string,
 ): TurmaPlanilha {
   const ativos = alunos.filter((aluno) => aluno.ativo && aluno.turmaOriginalId === turmaOriginalId);
-  const grade = montarGrade(ativos, frequencias, dias, horarios);
-  return {
-    turmaOriginalId,
-    rotulo,
-    dias,
-    linhas: grade.linhas.map((linha) => ({
-      alunoId: linha.aluno.id,
-      nome: linha.aluno.nome,
-      nomeParaPlanilha: linha.aluno.desistenteEm ? "DESISTENTE" : linha.aluno.nome,
-      turmaAtual: rotuloDaTurma(linha.aluno.turmaId),
-      marcas: linha.marcas,
-    })),
-  };
+  const { linhas } = montarGrade(ativos, frequencias, dias, horarios);
+  return turmaPlanilhaDaGrade(turmaOriginalId, rotulo, dias, linhas, rotuloDaTurma);
 }
 
 /** DataFrame a partir das linhas da Grade da interface, sem recalcular marcas. */

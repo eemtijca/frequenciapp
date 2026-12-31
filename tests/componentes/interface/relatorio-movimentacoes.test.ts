@@ -179,7 +179,7 @@ async function comRelatorio(
     await pagina.goto(endereco.href);
     const relatorio = pagina.getByRole("region", { name: "Relatório de saídas e entradas" });
     try {
-      await esperar(relatorio.getByRole("heading", { name: "Saídas e Entradas" })).toBeVisible();
+      await esperar(relatorio).toBeVisible();
       await esperar(relatorio.getByRole("listitem")).toHaveCount(3);
     } catch (erro) {
       throw new Error(`A fixture não montou o relatório populado: ${erros.join("; ")}`, {
@@ -298,16 +298,18 @@ it("mantém caixas médias e alvos táteis de 48 px sem roubar o toque na quebra
         botao(relatorio, nome).evaluate((no) => {
           const caixa = no.getBoundingClientRect();
           const alvo = getComputedStyle(no, "::after");
+          // A área de toque passa da caixa visível a mesma medida em cima e embaixo.
+          const sobra = (parseFloat(alvo.height) - caixa.height) / 2;
           const x = caixa.left + caixa.width / 2;
-          const y = caixa.top - 3;
+          const y = caixa.top - sobra / 2;
           const atinge = (altura: number) =>
             document.elementFromPoint(x, altura)?.closest("button") === no;
           return {
             altura: caixa.height,
             larguraAlvo: parseFloat(alvo.width),
             alturaAlvo: parseFloat(alvo.height),
-            acertaAmbasBordas: atinge(y) && atinge(caixa.bottom + 3),
-            deixaDeAcertarFora: !atinge(caixa.top - 5) && !atinge(caixa.bottom + 5),
+            acertaAmbasBordas: atinge(y) && atinge(caixa.bottom + sobra / 2),
+            deixaDeAcertarFora: !atinge(caixa.top - sobra - 1) && !atinge(caixa.bottom + sobra + 1),
             x,
             y,
           };
@@ -317,7 +319,7 @@ it("mantém caixas médias e alvos táteis de 48 px sem roubar o toque na quebra
     expect(
       medidas.map(({ altura }) => altura),
       "CAIXA_VISUAL_MEDIA",
-    ).toEqual([40, 40, 40, 40, 40]);
+    ).toEqual(nomesDosBotoes.map(() => TOKENS_LAYOUT.controle.medio));
     for (const medida of medidas) {
       expect(medida.larguraAlvo).toBeGreaterThanOrEqual(48);
       expect(medida.alturaAlvo).toBe(48);
@@ -595,9 +597,9 @@ it.runIf(process.env.FIXTURE_WEBKIT !== "1").each(["none", "active"] as const)(
         expect(anel).toMatchObject({ visivel: true, estilo: "solid" });
         // Fora das cores forçadas vale o anel do tema; com elas, o indicador do sistema nunca é mais fino.
         if (coresForcadas === "active") {
-          expect(parseFloat(anel.largura)).toBeGreaterThanOrEqual(TOKENS_LAYOUT.campo.foco);
+          expect(parseFloat(anel.largura)).toBeGreaterThanOrEqual(TOKENS_LAYOUT.controle.foco);
         } else {
-          expect(anel.largura).toBe(`${TOKENS_LAYOUT.campo.foco}px`);
+          expect(anel.largura).toBe(`${TOKENS_LAYOUT.controle.foco}px`);
         }
         expect(anel.folga).toBeGreaterThanOrEqual(-0.5);
         if (coresForcadas === "active") expect(anel.cor).toBe(anel.destaque);

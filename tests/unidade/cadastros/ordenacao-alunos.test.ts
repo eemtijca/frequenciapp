@@ -1,6 +1,10 @@
-// Planejamento da numeração alfabética por turma, com acentos, inativos e empates.
+// Ordem da chamada e planejamento da numeração alfabética por turma, com acentos, inativos e empates.
 import { describe, expect, it } from "vitest";
-import { planejarOrdenacaoAlunos, type AlunoParaOrdenacao } from "@/domain/ordenacao-alunos";
+import {
+  compararNaChamada,
+  planejarOrdenacaoAlunos,
+  type AlunoParaOrdenacao,
+} from "@/domain/ordenacao-alunos";
 
 const aluno = (
   id: string,
@@ -9,6 +13,21 @@ const aluno = (
   ordem: number,
   ativo = true,
 ): AlunoParaOrdenacao => ({ id, nome, turmaId, ordem, ativo });
+
+describe("ordem da chamada", () => {
+  it("segue a posição do cadastro e desempata pelo nome, com acento", () => {
+    const lista = [
+      { nome: "Zoé", ordem: 1 },
+      { nome: "Bruno", ordem: 2 },
+      { nome: "Álvaro", ordem: 2 },
+    ];
+    expect(lista.sort(compararNaChamada).map(({ nome }) => nome)).toEqual([
+      "Zoé",
+      "Álvaro",
+      "Bruno",
+    ]);
+  });
+});
 
 describe("ordenação dos alunos", () => {
   it("numera cada turma separadamente e respeita nomes com acento e caixa", () => {

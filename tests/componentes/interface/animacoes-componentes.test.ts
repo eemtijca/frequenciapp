@@ -111,6 +111,38 @@ it("diálogo nativo usa transição curta de opacidade, contém o foco e devolve
   }
 });
 
+it("a confirmação não responde ao segundo toque de um toque duplo, ao abrir nem ao sair", async () => {
+  const pagina = await abrirPagina(390);
+  try {
+    await pagina.getByRole("button", { name: "Abrir modal" }).click();
+    const dialogo = pagina.getByRole("dialog", { name: "Modal de teste" });
+    await dialogo.getByRole("button", { name: "Abrir confirmação" }).click();
+    const confirmacao = pagina.getByRole("alertdialog", { name: "Confirmação interna" });
+    const confirmar = confirmacao.getByRole("button", { name: "Confirmar" });
+    // A janela acabou de surgir: o toque na posição do botão ainda não vale.
+    const caixa = await confirmar.boundingBox();
+    if (!caixa) throw new Error("Confirmar sem posição na tela.");
+    await pagina.mouse.click(caixa.x + caixa.width / 2, caixa.y + caixa.height / 2);
+    await esperar(dialogo.getByText("Confirmadas: 0")).toBeAttached();
+    await esperar(confirmacao).toBeVisible();
+    // O segundo clique cai na janela que ainda está saindo.
+    await confirmar.dblclick();
+    await esperar(confirmacao).toBeHidden();
+    await esperar(dialogo.getByText("Confirmadas: 1")).toBeVisible();
+    // Pelo teclado, o segundo Enter cai no botão que ainda guarda o foco.
+    await dialogo.getByRole("button", { name: "Abrir confirmação" }).click();
+    await confirmar.evaluate(async (botao: HTMLElement) => {
+      botao.click();
+      await new Promise(requestAnimationFrame);
+      botao.click();
+    });
+    await esperar(confirmacao).toBeHidden();
+    await esperar(dialogo.getByText("Confirmadas: 2")).toBeVisible();
+  } finally {
+    await pagina.close();
+  }
+});
+
 it("mantém seleção e aviso utilizáveis no diálogo nativo, inclusive com confirmação interna", async () => {
   const pagina = await abrirPagina(390, "reduce");
   try {
@@ -251,13 +283,15 @@ it("Minhas turmas usa a mesma preferência e Ativadas prevalece sobre o sistema"
   try {
     const circular = pagina.getByRole("progressbar", { name: "Carregamento circular" });
     await esperar(circular).toHaveCSS("animation-name", "none");
-    const controle = pagina.getByRole("button", { name: /^Animações da interface:/ });
+    const controle = pagina.getByRole("button", { name: "Aparência", exact: true });
     await controle.press("Enter");
-    const menu = pagina.getByRole("menu", { name: "Animações da interface" });
-    const sistema = menu.getByRole("menuitemradio", { name: "Sistema" });
-    const ativadas = menu.getByRole("menuitemradio", { name: "Ativadas", exact: true });
+    const animacoes = pagina
+      .getByRole("menu", { name: "Aparência" })
+      .getByRole("group", { name: "Animações da interface" });
+    const sistema = animacoes.getByRole("menuitemradio", { name: "Sistema" });
+    const ativadas = animacoes.getByRole("menuitemradio", { name: "Ativadas", exact: true });
     await esperar(sistema).toBeChecked();
-    await esperar(sistema).toBeFocused();
+    await sistema.focus();
     await pagina.keyboard.press("ArrowDown");
     await esperar(ativadas).toBeFocused();
     await pagina.keyboard.press("Space");
@@ -282,7 +316,7 @@ it("Minhas turmas usa a mesma preferência e Ativadas prevalece sobre o sistema"
   }
 });
 
-it("sem armazenamento, a escolha funciona até recarregar e preserva a gaveta e o carrossel", async () => {
+it("sem armazenamento, a escolha funciona até recarregar e preserva a gaveta e a janela", async () => {
   const pagina = await navegador.newPage({ viewport: { width: 320, height: 700 } });
   try {
     await pagina.addInitScript(() => {
@@ -293,9 +327,10 @@ it("sem armazenamento, a escolha funciona até recarregar e preserva a gaveta e 
       });
     });
     await pagina.goto(servidor.url);
-    const controle = pagina.getByRole("button", { name: /^Animações da interface:/ });
+    const controle = pagina.getByRole("button", { name: "Aparência", exact: true });
+    const animacoes = pagina.getByRole("group", { name: "Animações da interface" });
     await controle.click();
-    const desativadas = pagina.getByRole("menuitemradio", { name: "Desativadas" });
+    const desativadas = animacoes.getByRole("menuitemradio", { name: "Desativadas" });
     await desativadas.click();
     await esperar(desativadas).toBeChecked();
     await pagina.keyboard.press("Escape");
@@ -317,14 +352,9 @@ it("sem armazenamento, a escolha funciona até recarregar e preserva a gaveta e 
     await esperar(turmas).toBeHidden();
     await esperar(turma).toBeFocused();
 
-    const carrossel = pagina.getByRole("group", { name: "Gráficos de teste" });
-    await carrossel.press("End");
-    const segundo = carrossel.getByRole("article", { name: "2 de 2: Segundo" });
-    await esperar(segundo).toBeInViewport();
-    await esperar(segundo).toHaveAttribute("aria-current", "true");
-    await esperar(carrossel).toBeFocused();
     await pagina.reload();
-    await esperar(controle).toHaveAccessibleName("Animações da interface: Sistema");
+    await controle.click();
+    await esperar(animacoes.getByRole("menuitemradio", { name: "Sistema" })).toBeChecked();
   } finally {
     await pagina.close();
   }

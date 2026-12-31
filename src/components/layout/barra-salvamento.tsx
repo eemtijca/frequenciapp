@@ -1,30 +1,46 @@
 "use client";
 
-// Barra fixa da Chamada: a situação de um lado e as ações do momento do outro.
+// Barra fixa de salvar: a situação de um lado e as ações do momento do outro.
 import type { ReactNode } from "react";
 import Box from "@mui/material/Box";
-import { ESPACAMENTO_LATERAL_CONTEUDO } from "@/components/layout/layout-conteudo";
+import { faixaDoConteudo, type LarguraConteudo } from "@/components/layout/layout-conteudo";
 import { publicarAltura } from "@/lib/publicar-altura";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { cor, tabular, tipo } from "@/theme/sistema";
 
-/** Os avisos flutuantes e o foco da lista ficam acima desta altura. */
-const publicarAlturaDaBarra = (barra: HTMLElement | null) =>
-  barra ? publicarAltura(barra, "--altura-barra-chamada") : undefined;
+/** Os avisos flutuantes e o foco da tela ficam acima desta altura. */
+function publicarAlturaDaBarra(barra: HTMLElement | null) {
+  if (!barra) return;
+  return publicarAltura(barra, "--altura-barra-salvar", () => {
+    // A barra que acabou de surgir não cobre o controle em uso.
+    const foco = document.activeElement;
+    if (foco && !barra.contains(foco) && barra.parentElement?.contains(foco)) {
+      foco.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
 
-export function BarraSalvamento({
-  situacao,
-  children,
-}: {
+interface Props {
+  rotulo?: string;
+  /** A mesma largura do conteúdo, para as bordas alinharem. */
+  largura: LarguraConteudo;
   situacao: ReactNode;
   children: ReactNode;
-}) {
+}
+
+/** Vai no fim de uma coluna flexível que ocupa a tela, depois do `LayoutConteudo`. */
+export function BarraSalvamento({
+  rotulo = "Barra de salvamento",
+  largura,
+  situacao,
+  children,
+}: Props) {
   return (
     <Box
       component="footer"
-      role="region"
       ref={publicarAlturaDaBarra}
-      aria-label="Barra de salvamento"
+      role="region"
+      aria-label={rotulo}
       sx={{
         position: "sticky",
         // No celular, encosta na navegação inferior, que flutua sobre a tela.
@@ -37,14 +53,11 @@ export function BarraSalvamento({
     >
       <Box
         sx={{
-          boxSizing: "border-box",
+          ...faixaDoConteudo(largura),
           display: "flex",
           flexWrap: "wrap",
           alignItems: "center",
           gap: "10px",
-          maxWidth: TOKENS_LAYOUT.largura.gestao,
-          mx: "auto",
-          px: ESPACAMENTO_LATERAL_CONTEUDO,
           py: "10px",
         }}
       >

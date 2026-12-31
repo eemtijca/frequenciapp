@@ -85,7 +85,6 @@ function EditarProfessor({ inicial, onFechar, plano, onAjustar }: PropsEdicao) {
       aberto
       titulo={novo ? "Adicionar professor" : "Editar professor"}
       onFechar={onFechar}
-      tamanho="medio"
       telaCheiaNoCelular
       acoes={
         <AcoesEdicao
@@ -94,8 +93,8 @@ function EditarProfessor({ inicial, onFechar, plano, onAjustar }: PropsEdicao) {
           rotulo={novo ? "Adicionar professor" : "Aplicar"}
         />
       }
-      alerta={erro ? <Alerta severity="error">{erro}</Alerta> : undefined}
     >
+      {erro && <Alerta severity="error">{erro}</Alerta>}
       <Stack sx={{ gap: 2 }}>
         <Campo id="gerador-nome" rotulo="Nome do professor">
           <CampoTexto valor={nome} onValor={setNome} maxLength={80} required />
@@ -240,7 +239,7 @@ export function Professores({ onContinuar, ehAdmin, onFalha, ...editor }: PropsP
           <Stack direction={{ xs: "column", md: "row" }} sx={{ gap: 1, flexShrink: 0 }}>
             <Botao
               variante="contorno"
-              icone={<Simbolo nome="upload_file" tamanho={20} />}
+              icone={<Simbolo nome="upload_file" />}
               aria-expanded={importando}
               onClick={() => setImportando(!importando)}
             >
@@ -313,7 +312,7 @@ export function Professores({ onContinuar, ehAdmin, onFalha, ...editor }: PropsP
             variante="principal"
             larguraTotal
             onClick={onContinuar}
-            iconeFim={<Simbolo nome="arrow_forward" tamanho={18} />}
+            iconeFim={<Simbolo nome="arrow_forward" />}
           >
             Definir cargas
           </Botao>

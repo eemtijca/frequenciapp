@@ -118,22 +118,18 @@ export function Selecionar({
           </Box>
         );
       }}
-      sx={(tema) => ({
-        minHeight: TOKENS_LAYOUT.campo.medio,
-        borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-        "& .MuiSelect-select": { minHeight: 0, paddingBlock: "8px" },
-        ...((quebrarRotuloSelecionado || rotuloEmUmaLinha) && {
-          // A especificidade extra reserva o espaço do indicador no Select outlined.
-          "&& .MuiSelect-select.MuiSelect-select": {
-            paddingInlineEnd: tema.spacing(6),
-            ...(quebrarRotuloSelecionado && {
-              display: "block",
-              whiteSpace: "normal",
-              overflowWrap: "anywhere",
-            }),
-          },
-        }),
-      })}
+      sx={
+        quebrarRotuloSelecionado
+          ? {
+              // A classe repetida vence a regra de uma linha do próprio Select.
+              "& .MuiSelect-select.MuiSelect-select": {
+                display: "block",
+                whiteSpace: "normal",
+                overflowWrap: "anywhere",
+              },
+            }
+          : undefined
+      }
     >
       {opcoes.length === 0 ? (
         <MenuItem disabled value="">

@@ -4,6 +4,7 @@ import {
   selecionarCategoriaConfiguracoes,
 } from "../../helpers/categorias-configuracoes";
 import { expect, test, type Page } from "@playwright/test";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 import { selecionarAcaoPlanilha } from "../helpers/planilhas";
@@ -233,8 +234,7 @@ test("navega por tarefa no celular e preserva a turma ao usar o teclado", async 
     await page.keyboard.press("Enter");
     await expect(botao).toHaveAttribute("aria-selected", "true");
     await expect(editor).toBeHidden();
-    const limites = await botao.boundingBox();
-    expect(limites?.height).toBeGreaterThanOrEqual(44);
+    expect((await medirAreaToque(botao)).height).toBeGreaterThanOrEqual(48);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );

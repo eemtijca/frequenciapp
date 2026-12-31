@@ -4,6 +4,7 @@ import {
   selecionarCategoriaConfiguracoes,
 } from "../../helpers/categorias-configuracoes";
 import { expect, test, type Page } from "@playwright/test";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 import { selecionarAcaoPlanilha } from "../helpers/planilhas";
 
@@ -15,6 +16,21 @@ async function abrirPlanilhas(page: Page) {
   await trocarVisao(page, "Gestão", "gestao");
   await abrirConfiguracoesDaGestao(page);
   await selecionarCategoriaConfiguracoes(page, "Planilhas");
+}
+
+/** Botões com texto que passam da borda do grupo ou têm o ícone espremido. */
+function botoesForaDoEspaco(cartao: Element): string[] {
+  return [...cartao.querySelectorAll("button")]
+    .filter((botao) => {
+      const contorno = botao.getBoundingClientRect();
+      const espaco = botao.parentElement?.getBoundingClientRect();
+      const icone = botao
+        .querySelector(":scope > .material-symbols-outlined")
+        ?.getBoundingClientRect();
+      if (!espaco || !botao.textContent || contorno.width === 0) return false;
+      return contorno.right > espaco.right + 1 || (icone && icone.width < icone.height - 1);
+    })
+    .map((botao) => botao.textContent);
 }
 
 test("chamada parcial prepara somente após confirmar e abre a vista pelo painel Enviar", async ({
@@ -49,7 +65,7 @@ test("chamada parcial prepara somente após confirmar e abre a vista pelo painel
   await selecionarAcaoPlanilha(cartao, "Configurar");
   const preparar = cartao.getByRole("button", { name: "Preparar aba parcial", exact: true });
   await preparar.click();
-  const dialogo = page.getByRole("dialog", { name: "Preparar Chamada Parcial", exact: true });
+  const dialogo = page.getByRole("alertdialog", { name: "Preparar Chamada Parcial", exact: true });
   await expect(dialogo).toContainText("E2E Chamada Parcial");
   expect(preparos).toHaveLength(0);
   await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
@@ -69,7 +85,7 @@ test("chamada parcial prepara somente após confirmar e abre a vista pelo painel
 test("saídas no celular preserva o formulário ao trocar de ação e recolhe o histórico", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 320, height: 800 });
   const gravacoes: string[] = [];
   await page.route("**/api/planilha-saidas", (rota) =>
     rota.fulfill({
@@ -143,11 +159,13 @@ test("saídas no celular preserva o formulário ao trocar de ação e recolhe o 
   await expect(cartao.getByRole("button", { name: "Abrir a vista Saídas" })).toBeVisible();
   for (const acao of ["Enviar", "Organizar", "Configurar"] as const) {
     await selecionarAcaoPlanilha(cartao, acao);
-    const caixa = await navegacao.getByRole("tab", { name: acao, exact: true }).boundingBox();
-    expect(caixa?.height).toBeGreaterThanOrEqual(44);
+    const aba = navegacao.getByRole("tab", { name: acao, exact: true });
+    expect((await medirAreaToque(aba)).height).toBeGreaterThanOrEqual(48);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
+    // O rótulo longo quebra dentro do botão, sem passar da borda nem espremer o ícone.
+    expect(await cartao.evaluate(botoesForaDoEspaco)).toEqual([]);
   }
   expect(gravacoes).toHaveLength(0);
 });

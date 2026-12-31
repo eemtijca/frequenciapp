@@ -12,7 +12,6 @@ import { Campo } from "@/components/ui/mui/campo";
 import { CampoSenha } from "@/components/ui/mui/campo-senha";
 import { Simbolo } from "@/components/ui/mui/simbolo";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { PAPEIS_CLARO, verde } from "@/theme/paleta";
 import { familia, raio } from "@/theme/sistema";
 
@@ -223,8 +222,7 @@ export function EntradaBi({
           type="submit"
           variante="principal"
           larguraTotal
-          iconeFim={<Simbolo nome="arrow_forward" tamanho={18} />}
-          sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
+          iconeFim={<Simbolo nome="arrow_forward" />}
           disabled={entrando || !chave.trim()}
           carregando={entrando}
         >

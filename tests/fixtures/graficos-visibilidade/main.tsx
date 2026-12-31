@@ -1,28 +1,19 @@
-// Fixture da visibilidade dos gráficos: abas MUI, carrossel e carregamento sob demanda.
+// Fixture da visibilidade dos gráficos: abas MUI e carregamento sob demanda.
 import { createRoot } from "react-dom/client";
 import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
 import Box from "@mui/material/Box";
 import { Abas, type ItemAba } from "@/components/ui/mui/abas";
-import FaixaGraficos from "@/components/painel/faixa-graficos";
 import { GraficoRosca } from "@/components/graficos/graficos-sob-demanda";
 import GraficoSobDemanda from "@/components/graficos/grafico-sob-demanda";
 import { ProvedorVisibilidadeGraficos } from "@/components/graficos/visibilidade-graficos";
 import { tema } from "@/theme/tema";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Simbolo } from "../../../src/components/ui/mui/simbolo";
 
 const grafico = (nome: string) => (
   <GraficoRosca titulo={nome} fatias={[{ nome: "Série A", valor: 3 }]} />
 );
-function FaixaControlada({
-  itens,
-}: {
-  itens: { id: string; rotulo: string; render: () => ReactNode }[];
-}) {
-  const [valor, setValor] = useState(itens[0]?.id ?? "");
-  return <FaixaGraficos itens={itens} valor={valor} onValor={setValor} />;
-}
 function CenarioLazyOculto() {
   const [visivel, setVisivel] = useState(false);
   return (
@@ -91,12 +82,7 @@ function CenarioPrincipal() {
           <label>
             Observação <input aria-label="Observação" />
           </label>
-          <FaixaControlada
-            itens={[
-              { id: "primeiro", rotulo: "Primeiro", render: () => grafico("Rosca primeiro") },
-              { id: "segundo", rotulo: "Segundo", render: () => grafico("Rosca segundo") },
-            ]}
-          />
+          {grafico("Rosca das abas")}
         </Box>
       ),
     },
@@ -151,19 +137,10 @@ createRoot(root).render(
       <CenarioLazyOculto />
     ) : location.search === "?erro" ? (
       <CenarioErro />
-    ) : location.search === "?aquecimento" ? (
-      <Box component="main" sx={{ pt: 250 }}>
-        <FaixaControlada
-          itens={[
-            { id: "aquecido", rotulo: "Aquecido", render: () => grafico("Rosca aquecida") },
-            {
-              id: "vazio",
-              rotulo: "Vazio",
-              render: () => <GraficoRosca titulo="Vazio" fatias={[]} />,
-            },
-          ]}
-        />
-        <FaixaControlada itens={[]} />
+    ) : location.search === "?fora-da-tela" ? (
+      <Box component="main">
+        <GraficoRosca titulo="Vazio" fatias={[]} />
+        <Box sx={{ pt: "200vh" }}>{grafico("Rosca distante")}</Box>
       </Box>
     ) : (
       <CenarioPrincipal />

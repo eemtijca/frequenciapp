@@ -204,7 +204,7 @@ async function medir(conteudo: Locator) {
     const direita = esquerda + elemento.clientWidth;
     const topo = caixa.top + elemento.clientTop;
     let corte = 0;
-    for (const texto of elemento.querySelectorAll("p:not(.MuiDialogContentText-root), button")) {
+    for (const texto of elemento.querySelectorAll("p, button")) {
       const intervalo = document.createRange();
       intervalo.selectNodeContents(texto);
       for (const linha of intervalo.getClientRects()) {
@@ -573,7 +573,8 @@ it.each(cenarios)("$id: Notificações sem corte e com contexto individual", asy
       desc.push((no?.description?.value ?? null) === linha.descricao);
     }
     await cdp.detach();
-    const conteudo = dialogo.locator(".MuiDialogContent-root");
+    // O corpo da janela rola logo abaixo da faixa do título.
+    const conteudo = dialogo.locator("xpath=.//h2/../../following-sibling::div[1]");
     await verificar(conteudo).toBeVisible();
     // A janela ignora o ponteiro no instante em que abre, para um toque duplo não a atravessar.
     await verificar(conteudo).not.toHaveCSS("pointer-events", "none");

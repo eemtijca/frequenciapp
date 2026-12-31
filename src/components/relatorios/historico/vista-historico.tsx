@@ -8,25 +8,21 @@ import ListItem from "@mui/material/ListItem";
 import ListItemButton from "@mui/material/ListItemButton";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
-import { ESPACO_COMPOSICAO } from "@/theme/layout";
 import Typography from "@mui/material/Typography";
 import type { Frequencia, Serie, Turma } from "@/domain/frequencia";
 import {
   dataNoFuso,
   horaNoFuso,
   horariosDaChamada,
-  mesSeguinte,
   normalizar,
   rotuloDiaSemana,
-  rotuloMes,
 } from "@/domain/frequencia";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
-import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { Simbolo } from "../../ui/mui/simbolo";
+import { NavegacaoMes } from "@/components/ui/navegacao-periodo";
 
 interface Props {
   frequencias: Frequencia[];
@@ -87,57 +83,23 @@ export default function VistaHistorico({
       aria-label="Histórico de frequências"
       sx={{ display: "flex", flexDirection: "column", gap: 2, pb: 3, minWidth: 0 }}
     >
-      <Stack spacing={ESPACO_COMPOSICAO.tituloDescricao} useFlexGap>
-        <Typography component="h1" variant="h4">
-          Histórico
-        </Typography>
-        <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {frequencias.length === 0
-            ? "Frequências salvas do mês"
-            : `${frequencias.length} ${frequencias.length === 1 ? "frequência salva" : "frequências salvas"}`}
-        </Typography>
-      </Stack>
-
-      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-        <BotaoIcone
-          rotulo="Mês anterior"
-          variante="contorno"
-          icone={<Simbolo nome="chevron_left" />}
-          onClick={() => onMes(mesSeguinte(mes, -1))}
-          sx={{ width: 48, height: 48 }}
+      <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
+        <NavegacaoMes
+          id="mes-historico"
+          valor={mes}
+          max={mesCorrente}
+          rotuloAcessivel="Mês do histórico"
+          onValor={onMes}
         />
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <SeletorPeriodo
-            id="mes-historico"
-            modo="mes"
-            valor={mes}
-            max={mesCorrente}
-            rotuloAcessivel="Mês do histórico"
-            rotulo={rotuloMes(mes)}
-            onValor={onMes}
+        {frequencias.length > 0 ? (
+          <BarraBusca
+            id="busca-historico"
+            valor={busca}
+            onValor={setBusca}
+            placeholder="Buscar por turma, dia ou autoria"
           />
-        </Box>
-        <BotaoIcone
-          rotulo="Mês seguinte"
-          variante="contorno"
-          icone={<Simbolo nome="chevron_right" />}
-          disabled={mes >= mesCorrente}
-          onClick={() => onMes(mesSeguinte(mes, 1))}
-          sx={{ width: 48, height: 48 }}
-        />
+        ) : null}
       </Stack>
-
-      {mes !== mesCorrente ? (
-        <Box sx={{ display: "flex" }}>
-          <Botao
-            variante="principal"
-            icone={<Simbolo nome="replay" />}
-            onClick={() => onMes(mesCorrente)}
-          >
-            Voltar para este mês
-          </Botao>
-        </Box>
-      ) : null}
 
       {series.length > 0 ? (
         <GrupoOpcoes
@@ -166,13 +128,10 @@ export default function VistaHistorico({
           descricao="Escolha outro mês ou faça a primeira frequência do período."
         />
       ) : (
-        <Stack spacing={2}>
-          <BarraBusca
-            id="busca-historico"
-            valor={busca}
-            onValor={setBusca}
-            placeholder="Buscar por turma, dia ou autoria"
-          />
+        <Stack spacing={1}>
+          <Typography variant="body2" aria-live="polite" sx={{ color: "text.secondary" }}>
+            {`${filtradas.length} ${filtradas.length === 1 ? "frequência salva" : "frequências salvas"}`}
+          </Typography>
           {filtradas.length === 0 ? (
             <EstadoVazio
               icone={<Simbolo nome="history" />}

@@ -2,7 +2,7 @@
 // partir do mesmo retrato do relatório detalhado. As bibliotecas entram sob demanda.
 import type { jsPDF } from "jspdf";
 import type { CellHookData, UserOptions } from "jspdf-autotable";
-import { rotulosDaFolhaMensal, diaEMes } from "@/domain/folha-mensal";
+import { rotulosDaFolhaMensal } from "@/domain/folha-mensal";
 import { rotuloDataCurta } from "@/domain/frequencia";
 import {
   rotulosDaFolha,
@@ -575,7 +575,7 @@ function assinaturaDoRodape(retrato: RetratoGrade["retrato"], mensal: FolhaMensa
     month: "2-digit",
     year: "numeric",
   }).format(new Date(retrato.em));
-  const parcial = mensal.parcialAte ? `Parcial até ${diaEMes(mensal.parcialAte)}  ·  ` : "";
+  const parcial = mensal.parcialAte ? `Parcial até ${rotuloDataCurta(mensal.parcialAte)}  ·  ` : "";
   return `${parcial}Gerado em ${geradaEm}`;
 }
 

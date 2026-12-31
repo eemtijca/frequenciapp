@@ -8,11 +8,12 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { normalizar, type Aluno, type Turma } from "@/domain/frequencia";
+import { compararNaChamada } from "@/domain/ordenacao-alunos";
 import { LIMITE_PARTICIPANTES_PROVA } from "@/domain/provas-especificas";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { Botao } from "@/components/ui/mui/botao";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
-import { DialogoPadrao } from "@/components/layout/dialogo-padrao";
+import { Dialogo } from "@/components/ui/mui/dialogo";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 
 interface Props {
@@ -61,9 +62,7 @@ export function DialogoAlunosProva({
       .sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR"))
       .map((turma) => ({
         turma,
-        alunos: (porTurma.get(turma.id) ?? []).sort(
-          (a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, "pt-BR"),
-        ),
+        alunos: (porTurma.get(turma.id) ?? []).sort(compararNaChamada),
       }));
   }, [elegiveis, turmas, busca]);
 
@@ -84,14 +83,14 @@ export function DialogoAlunosProva({
   });
 
   return (
-    <DialogoPadrao
+    <Dialogo
       aberto={aberto}
       onFechar={() => {
         if (!executando) onFechar();
       }}
       titulo="Alunos da prova"
       descricao="Escolha os alunos que farão a prova. Quem já tem presença ou ausência marcada mantém a marca."
-      tamanho="grande"
+      telaCheiaNoCelular
       acoes={
         <>
           <Typography
@@ -102,7 +101,7 @@ export function DialogoAlunosProva({
           >
             {marcados.size === 1 ? "1 aluno escolhido" : `${marcados.size} alunos escolhidos`}
           </Typography>
-          <Botao variante="texto" type="button" disabled={executando} onClick={onFechar}>
+          <Botao variante="suave" type="button" disabled={executando} onClick={onFechar}>
             Cancelar
           </Botao>
           <Botao
@@ -170,6 +169,6 @@ export function DialogoAlunosProva({
           })}
         </Stack>
       )}
-    </DialogoPadrao>
+    </Dialogo>
   );
 }

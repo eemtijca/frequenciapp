@@ -1,5 +1,6 @@
 // Verifica a visibilidade da ação de registro na Chamada Parcial.
 import { expect, test } from "@playwright/test";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { contraste, type Rgb } from "../../helpers/cor";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
@@ -131,8 +132,10 @@ test("a ação preserva o tema escuro e funciona com teclado", async ({ page }, 
   });
   expect(estilo.fundo).not.toBe("rgba(0, 0, 0, 0)");
   expect(estilo.larguraBorda).toBe("1px");
-  const caixa = await botao.boundingBox();
-  expect(caixa?.height).toBeGreaterThanOrEqual(44);
+  // O botão pequeno mede 36 px; a área de toque continua com 48 px.
+  const area = await medirAreaToque(botao);
+  expect(Math.min(area.width, area.height)).toBeGreaterThanOrEqual(48);
+  expect(area.recebeToque).toBe(true);
   await page.keyboard.press("Tab");
   await botao.focus();
   await expect(botao).toBeFocused();

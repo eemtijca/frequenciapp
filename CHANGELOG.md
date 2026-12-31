@@ -12,7 +12,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - A folha de frequência do modo Mês segue o modelo mensal da escola, só com os dias de chamada, e pode ser baixada de uma turma ou de todas, em um ZIP. Inclui quem foi desativado depois de estar em alguma chamada do mês, avisa dia letivo sem chamada e pede confirmação para mês aberto. A decisão está na [ADR-109](docs/adr/109-folha-mensal-sob-demanda.md).
 
-- O menu da conta ganha Tamanho do conteúdo, com quatro escalas e preferência guardada no navegador. Em Minhas turmas, o menu Aparência reúne tamanho, tema e animações.
+- O menu da conta ganha Tamanho do conteúdo, com quatro escalas e preferência guardada no navegador, e reúne também tema e animações. No celular ele abre como janela. Em Minhas turmas, essas opções ficam no menu Aparência.
 
 - O [Gerador de horários](docs/operacao.md#gerador-de-horários) em Mais distribui as aulas por turma e professor, respeita disponibilidades e cargas, aceita aulas fixas e exporta a grade. A administração pode liberar o rascunho à coordenação e publicar com data de início, preservando o histórico da Chamada. A decisão está na [ADR-110](docs/adr/110-gerador-de-horarios.md).
 - O gerador [importa a disponibilidade dos professores](docs/operacao.md#importar-disponibilidade-pelo-google-forms) pela planilha de um único Google Forms. A equipe confere as respostas por e-mail e escolhe quais bloqueios aplicar ao rascunho.
@@ -41,11 +41,12 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - O ícone do aplicativo passa a ser o quadro de lista com marca de verificação, em branco sobre o verde #008241. O traçado escolhido fica em `design/icone/mestre.svg` e no favicon `src/app/icon.svg`; os PNGs `any`, `maskable` e o ícone do iOS saem de `pnpm run icones:gerar`, e os `maskable` reduzem o desenho para caber no círculo seguro do Android. O tema e as demais cores da interface não mudam. A versão do service worker sobe para renovar o cache.
 - A Chamada mostra mais alunos por tela: turma e data dividem uma linha e a lista vem logo abaixo, sem o passo Iniciar, sem setas de dia e sem o cartão de resumo. A confirmação lista quem está com falta e a justificativa, e depois de salvar um botão leva à próxima turma sem chamada. Tocar de novo no nome abre a justificativa; só o P desfaz a falta. A decisão está na [ADR-114](docs/adr/114-telas-com-menos-passos.md).
-- No celular, a barra de salvar da Chamada fica sempre encostada na navegação inferior, e os avisos aparecem acima dela.
+- Botões, campos e seletores têm forma de pílula, com duas alturas e uma sombra curta nos botões e seletores. A barra do topo mostra o nome da tela, e as janelas abrem junto à borda inferior no celular. As fontes, as cores e os ícones não mudam. A decisão está na [ADR-113](docs/adr/113-forma-dos-controles-e-barra-do-topo.md).
+- A Chamada e as Configurações usam a mesma barra de salvar, encostada na navegação inferior no celular, e os avisos aparecem acima dela.
 - A lista da Chamada numera os alunos. A marcação fica só com P e F: tocar na F marca a falta e mostra o campo opcional de justificativa, e a F fica azul quando há motivo. O Resumo reúne os filtros Todos, Faltas, Justificadas e Presentes, e a lista deixa de repetir o nome da turma e a contagem de alunos.
 - A turma da Chamada é escolhida em uma janela, com as turmas agrupadas por série, nome completo e situação escrita, para qualquer quantidade de séries e de turmas.
 - A folha Mais do celular oferece os layouts Lista e Grade, com 2 ou 3 colunas na grade e preferência guardada no aparelho. O padrão é a lista; na grade, os cartões têm contorno, largura igual e colunas alinhadas entre as seções. Cada item mostra ícone, título e subtítulo, Gestão reúne só os cadastros e as Configurações ganham uma seção por categoria.
-- Os ícones da navegação deixam de se repetir e passam a ser os mesmos no trilho lateral e na folha Mais.
+- Os ícones da navegação deixam de se repetir e passam a ser os mesmos no menu lateral e na folha Mais.
 - A lista de alunos da prova usa o desenho da Chamada: cartão com cabeçalho, linhas numeradas na ordem completa, nome em caixa alta, P discreto para presente e F vermelho para ausência. A busca e o filtro de local conservam o número da lista completa.
 
 - A área de Provas fica oculta na navegação até a administração ligar Provas na navegação em Gestão, Configurações, Escola, Geral, Recursos da escola. As provas, os locais, a frequência, a rota e as permissões permanecem. A decisão está na [ADR-106](docs/adr/106-provas-na-navegacao.md).
@@ -54,10 +55,10 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - Nos diálogos de Notificações e de download, a falha aparece só no alerta dentro do próprio diálogo, sem repetir o mesmo erro num aviso flutuante.
 - Diálogos modais usam a camada nativa do navegador. Seletores e avisos acompanham o diálogo ativo sem prender a rolagem da página nem remontar a fila de toasts.
 - Novo sistema de design visual em todas as telas: tokens forest sobre superfícies tonais claras e escuras, tipografia Wix Madefor Display, Instrument Sans e Red Hat Mono e ícones Material Symbols em toda a interface, com remoção de `@mui/icons-material`.
-- Navegação refeita: rail desktop agrupado em Diário, Acadêmico, Análise e Gestão; no celular, barra inferior adaptativa por papel e folha Mais dinâmica substituindo a gaveta lateral, com destinos de Relatórios, Gestão e Configurações achatados, contexto por papel, configuração, dia, rascunhos e conexão, foco contido e retorno ao botão Mais. No celular, o cabeçalho mantém Atualizar tela e Notificações, e o Tema passa ao menu da conta, sem repetir essas ações na folha.
+- Navegação refeita: menu lateral no desktop agrupado em Diário, Acadêmico, Análise e Gestão; no celular, barra inferior adaptativa por papel e folha Mais dinâmica substituindo a gaveta lateral, com destinos de Relatórios, Gestão e Configurações achatados, contexto por papel, configuração, dia, rascunhos e conexão, foco contido e retorno ao botão Mais. No celular, o cabeçalho mantém Atualizar tela e Notificações, e o Tema passa ao menu da conta, sem repetir essas ações na folha.
 - Avisos globais em React-Toastify com o visual do novo sistema, mantendo fila, durações, escopo por sessão e a ação de tentar novamente; o alerta embutido de tela continua no Material UI.
 - Painel com cartões separados de Infrequência, Cobertura e Pendências na Seduc.
-- A Entrada usa o logotipo oficial do aplicativo. Na Chamada, o Resumo da semana acompanha a largura da lista diária. No celular, os botões Salvar da Chamada e de Configurações ficam mais baixos e com rótulo maior, mantendo alvos de toque de 48 px.
+- A Entrada usa o logotipo oficial do aplicativo. Na Chamada, o Resumo da semana acompanha a largura da lista diária.
 - Na consulta diária de Horários, as faixas de Intervalo e Almoço chegam às bordas do cartão. A Grade compacta o cabeçalho do resumo no período, mantendo os rótulos e as contagens visíveis.
 - Em Gestão, Alunos, Novo aluno ocupa toda a largura no celular, com os outros quatro comandos em duas colunas.
 - As tabelas de Gestão, a grade semanal editável de Horários e a Chamada Parcial agrupam ações múltiplas por linha no botão de três pontos. Ações únicas continuam diretas e as confirmações permanecem.
@@ -107,9 +108,9 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - Abas selecionadas têm contorno distinto do foco, seletores de data e hora seguem a borda dos campos de texto, e o FrequenciBI mostra datas e dicas em português. No Painel, a legenda da infrequência informa o dia consultado e explicita que o número de faltas exclui justificativas; a Chamada informa quando o total inclui justificativas. Os cálculos não mudam.
 
-- Gestão e Configurações usam a folha Mais no celular e o trilho de navegação a partir de 1024 px. Escolher um destino final fecha a folha e leva o foco à tela; dispensá-la devolve o foco ao gatilho. A preferência Animações da interface fica no menu da conta e é lembrada no navegador.
+- Gestão e Configurações usam a folha Mais no celular e o menu lateral a partir de 1024 px. Escolher um destino final fecha a folha e leva o foco à tela; dispensá-la devolve o foco ao gatilho. A preferência Animações da interface fica no menu da conta e é lembrada no navegador.
 
-- A Chamada Parcial usa um cabeçalho sem subtítulo, reúne turma e data em um painel e integra a busca e o filtro de situação à lista de alunos. Os controles se empilham quando há pouco espaço.
+- A Chamada Parcial reúne turma e data em um painel e integra a busca e o filtro de situação à lista de alunos. Os controles se empilham quando há pouco espaço.
 
 - As massas dos testes de chamada alinham o cadastro das turmas e dos alunos ao dia de referência, evitando conflitos históricos artificiais no domingo. Uma regressão usa domingo fixo na geração da massa e salva o sábado pela API real, sem alterar o relógio do aplicativo nem dispensar a confirmação histórica quando necessária.
 
@@ -164,7 +165,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - Os indicadores de presença e falta na Chamada mostram apenas as letras P e F, sem ícone de confirmação ou traço ao lado.
 
-- Os controles clicáveis passam a usar superfície quase igual à do cartão e um fio de 1 px de baixo contraste nos temas claro e escuro. Botões, seletores, datas, abas, interruptores e divulgações não usam sombra; campos de texto e textarea mantêm apenas uma linha inferior funcional com 3:1. O foco de teclado continua visível, os cartões estáticos preservam a borda discreta e a seleção da Chamada recebe marca de seleção. A decisão está no [ADR-062](docs/adr/062-controles-de-superficie-suave.md).
+- Os controles clicáveis passam a usar superfície quase igual à do cartão e um fio de 1 px de baixo contraste nos temas claro e escuro. O foco de teclado continua visível e os cartões estáticos preservam a borda discreta. A decisão está no [ADR-062](docs/adr/062-controles-de-superficie-suave.md).
 
 - Os controles desabilitados passam a ter superfície, borda e texto próprios, com pelo menos 4,5:1 no texto e sem opacidade manual. O estado expandido de seletores e divulgações usa o tratamento de seleção, e a borda decorativa dos cartões fica mais discreta.
 
@@ -230,12 +231,13 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - Uma resposta que não veio do aplicativo, como a página de entrada de uma rede sem fio, conta como falta de conexão e deixa de abrir a tela vazia.
 - Quando outra pessoa salva a mesma chamada antes, o rascunho deste aparelho deixa de assumir a versão nova. Reabrir a turma volta a avisar do conflito, em vez de permitir salvar por cima.
+- Em telas estreitas, os botões das integrações de planilhas não passam mais da borda do cartão, e os grupos que quebram linha mantêm o espaço entre as linhas.
 - Sair do Gerador de horários com alterações não salvas mostra no aviso o nome dele, e não o da Chamada Parcial.
 - No toque duplo, o segundo toque não aciona mais o botão da janela nem a opção da lista que surgiu no mesmo lugar, e não repete a ação enquanto a janela fecha.
 - O Painel indica Fora do período letivo quando a série filtrada não tem chamada salva nessa data, em vez de Sem alunos.
 - Na lista da prova, o presente marcado deixa de sumir no tema escuro. A marca usa os tokens do tema, nos dois esquemas.
 
-- Os menus de ações da Chamada Parcial e de Horários deixam de cobrir a barra inferior e o trilho.
+- Os menus de ações da Chamada Parcial e de Horários deixam de cobrir a barra inferior e o menu lateral.
 - Abrir menus e diálogos por toque deixa de exibir o anel de foco no WebKit; o contorno continua restrito à navegação por teclado. Os diálogos de horário usam o nome do campo como rótulo acessível, em vez do título genérico do seletor.
 - O primeiro registro do service worker não anuncia uma atualização nem recarrega a página; uma atualização posterior na mesma aba volta a exibir o aviso para o usuário.
 - No Painel, os cartões de Infrequência e Cobertura ficam empilhados no celular, mantendo o mesmo espaçamento entre eles; a partir de 600 px, continuam lado a lado.

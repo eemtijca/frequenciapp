@@ -96,7 +96,7 @@ export function CabecalhoResumo({
           width: { xs: "100%", sm: "auto" },
         }}
       >
-        <Selo rotulo="Somente leitura" tom="neutro" tamanho="pequeno" />
+        <Selo rotulo="Somente leitura" tom="neutro" />
         <AtualizadoEm instante={atualizadoEm ?? undefined} fuso={fuso} />
       </Stack>
     </Box>
@@ -275,7 +275,6 @@ export function CartaoDia({
         component="span"
         rotulo={status}
         tom={TONS_SELO[tom]}
-        tamanho="pequeno"
         sx={(theme) => ({
           alignSelf: "flex-start",
           ...(tom === "ajuste"

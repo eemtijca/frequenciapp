@@ -32,22 +32,19 @@ import {
   MOMENTOS_SAIDA,
   partesJustificativaSaida,
   rotuloData,
-  rotuloDiaSemana,
   rotuloMomento,
 } from "@/domain/frequencia";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 
 import { FormularioPadrao } from "@/components/layout/formulario-padrao";
-import { AtualizadoDaVisao } from "@/components/ui/mui/atualizado-em";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { CamposMovimentacao } from "@/components/movimentacoes/campos-movimentacao";
-import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { VistaResumoMovimentacoes } from "@/components/movimentacoes/resumo-semana-movimentacoes";
-import { DialogoConfirmarMovimentacao } from "@/components/movimentacoes/dialogo-confirmar-movimentacao";
+import { ListaDados } from "@/components/ui/mui/lista-dados";
 import { HistoricoDiarioMovimentacoes } from "@/components/movimentacoes/historico-diario-movimentacoes";
 import {
   useHistoricoDiario,
@@ -57,6 +54,7 @@ import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { useMinutoCorrente } from "@/lib/use-relogio";
 import { Simbolo } from "../ui/mui/simbolo";
+import { NavegacaoDia } from "@/components/ui/navegacao-periodo";
 
 interface Props {
   diaCorrente: string;
@@ -78,25 +76,6 @@ interface Props {
 }
 
 type FormaJustificativa = "texto" | "catalogo";
-
-const ESTILO_LEITOR = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
-
-const ESTILO_NAVEGACAO = {
-  width: 44,
-  height: "auto",
-  minHeight: 44,
-  flexShrink: 0,
-} as const;
 
 function IndicadorCarregando({ texto }: { texto: string }) {
   return (
@@ -166,7 +145,9 @@ export default function VistaSaidas({
   const [erroVariante, setErroVariante] = useState<VarianteEstado>("indisponivel");
   const [recarregarDia, setRecarregarDia] = useState(0);
   const [saidaRemover, setSaidaRemover] = useState<SaidaAntecipada | null>(null);
-  const [verDomingo, setVerDomingo] = useState(false);
+  /** Domingo com a lista aberta abaixo do resumo; trocar de dia fecha a lista. */
+  const [domingoAberto, setDomingoAberto] = useState<string | null>(null);
+  const verDomingo = nav.domingo !== null && domingoAberto === nav.domingo;
   const [registrosDomingo, setRegistrosDomingo] = useState<SaidaAntecipada[]>([]);
   const [carregandoDomingo, setCarregandoDomingo] = useState(false);
 
@@ -465,58 +446,13 @@ export default function VistaSaidas({
       aria-label="Saídas antecipadas"
       sx={{ display: "flex", flexDirection: "column", gap: { xs: 1.5, sm: 2 }, pb: 3 }}
     >
-      <Typography component="h1" sx={ESTILO_LEITOR}>
-        Saiu mais cedo
-      </Typography>
-
-      <Stack spacing={1} useFlexGap>
-        <Stack direction="row" spacing={1} sx={{ alignItems: "stretch" }}>
-          <BotaoIcone
-            rotulo="Dia anterior"
-            variante="contorno"
-            icone={<Simbolo nome="chevron_left" />}
-            sx={ESTILO_NAVEGACAO}
-            onClick={() => {
-              setVerDomingo(false);
-              nav.anterior();
-            }}
-          />
-          <Box sx={{ minWidth: 0, flex: 1, display: "flex", "& > button": { flex: 1 } }}>
-            <SeletorPeriodo
-              id="dia-saidas"
-              modo="dia"
-              valor={nav.resumo ? (nav.domingo ?? "") : dia}
-              max={diaCorrente}
-              calendarioSemanal
-              mostrarSelo={!nav.resumo}
-              rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Data da saída"}
-              rotulo={nav.resumo ? (nav.rotuloResumo ?? "") : rotuloDia}
-              detalhe={nav.resumo ? "semana" : rotuloDiaSemana(dia).replace("-feira", "")}
-              onAbertoChange={setCalendarioAberto}
-              onValor={(proximo) => {
-                setVerDomingo(false);
-                nav.escolherDia(proximo);
-              }}
-            />
-          </Box>
-          <BotaoIcone
-            rotulo="Dia seguinte"
-            variante="contorno"
-            icone={<Simbolo nome="chevron_right" />}
-            sx={ESTILO_NAVEGACAO}
-            disabled={nav.seguinteDesabilitado}
-            onClick={() => {
-              setVerDomingo(false);
-              nav.seguinte();
-            }}
-          />
-        </Stack>
-        {!nav.resumo && (
-          <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-            <AtualizadoDaVisao fuso={fuso} sx={{ whiteSpace: "normal" }} />
-          </Box>
-        )}
-      </Stack>
+      <NavegacaoDia
+        id="dia-saidas"
+        nav={nav}
+        max={diaCorrente}
+        rotuloAcessivel="Data da saída"
+        onAbertoChange={setCalendarioAberto}
+      />
 
       {nav.resumo && nav.semana ? (
         <VistaResumoMovimentacoes
@@ -532,7 +468,6 @@ export default function VistaSaidas({
           onAbrirDia={(proximo) => {
             setTurmaFiltro("");
             setAlunoId("");
-            setVerDomingo(false);
             nav.escolherDia(proximo);
           }}
           onVerDomingo={() => {
@@ -540,7 +475,7 @@ export default function VistaSaidas({
             setAlunoId("");
             setDiaLiberado(null);
             setCarregandoDomingo(true);
-            setVerDomingo(true);
+            setDomingoAberto(nav.domingo);
           }}
         />
       ) : null}
@@ -574,7 +509,7 @@ export default function VistaSaidas({
                 >
                   {domingoBloqueado ? "Desbloquear" : "Bloquear"}
                 </Botao>
-                <Botao variante="texto" onClick={() => setVerDomingo(false)}>
+                <Botao variante="texto" onClick={() => setDomingoAberto(null)}>
                   Voltar ao resumo
                 </Botao>
               </Stack>
@@ -761,32 +696,35 @@ export default function VistaSaidas({
           />
         </>
       )}
-      <DialogoConfirmarMovimentacao
+      <DialogoConfirmacao
         aberto={confirmacaoAberta}
-        onAbrir={setConfirmacaoAberta}
+        onCancelar={() => setConfirmacaoAberta(false)}
+        rotuloCancelar="Revisar"
         titulo="Registrar saída?"
         descricao="Confira os dados antes de registrar. Depois de salvo, o lançamento aparece na lista do dia e nos relatórios."
         rotuloConfirmar="Registrar saída"
         onConfirmar={() => void registrar()}
-        itens={[
-          { rotulo: "Aluno", valor: alunoConfirmacao?.nome ?? "" },
-          { rotulo: "Turma", valor: turmaConfirmacao },
-          { rotulo: "Dia", valor: rotuloDia },
-          { rotulo: "Momento", valor: momento ? rotuloMomento(momento) : "" },
-          { rotulo: "Horário", valor: horarioEfetivo },
-          { rotulo: "Justificativa", valor: justificativaConfirmacao },
-          {
-            rotulo: "Observação",
-            valor:
+      >
+        <ListaDados
+          itens={[
+            ["Aluno", alunoConfirmacao?.nome],
+            ["Turma", turmaConfirmacao],
+            ["Dia", rotuloDia],
+            ["Momento", momento && rotuloMomento(momento)],
+            ["Horário", horarioEfetivo],
+            ["Justificativa", justificativaConfirmacao],
+            [
+              "Observação",
               formaJustificativa === "catalogo" &&
               justificativa === JUSTIFICATIVA_OUTROS &&
               !duranteAula
                 ? observacao.trim()
                 : "",
-          },
-          { rotulo: "Responsável", valor: responsavelConfirmacao },
-        ]}
-      />
+            ],
+            ["Responsável", responsavelConfirmacao],
+          ]}
+        />
+      </DialogoConfirmacao>
       <DialogoConfirmacao
         aberto={saidaRemover !== null}
         titulo="Remover esta saída?"
@@ -797,39 +735,27 @@ export default function VistaSaidas({
         onCancelar={() => setSaidaRemover(null)}
         rotuloConfirmar="Remover"
         destrutivo
-        operacaoEmAndamento={saidaRemover !== null && removendoId === saidaRemover.id}
+        ocupado={saidaRemover !== null && removendoId === saidaRemover.id}
       />
 
       <DialogoConfirmacao
         aberto={confirmacaoHistoricaAberta}
         titulo="Confirmar saída histórica?"
-        descricao={
-          <Stack spacing={2}>
-            <Typography component="p" variant="body2">
-              A referência da turma e das aulas nesta data não pôde ser comprovada. Confirme o
-              lançamento e informe o motivo. A confirmação fica registrada na auditoria.
-            </Typography>
-            <Campo id="motivo-saida-historica" rotulo="Motivo">
-              <CampoTexto
-                id="motivo-saida-historica"
-                valor={motivoHistorico}
-                onValor={setMotivoHistorico}
-                maxLength={200}
-                placeholder="Ex.: saída do diário de papel"
-              />
-            </Campo>
-            {erroHistorico ? (
-              <Typography role="alert" variant="body2" sx={{ color: "falta.texto" }}>
-                {erroHistorico}
-              </Typography>
-            ) : null}
-          </Stack>
-        }
+        descricao="Não foi possível comprovar a turma e as aulas nesta data. Informe o motivo: a confirmação fica registrada na auditoria."
         onConfirmar={confirmarSaidaHistorica}
         onCancelar={cancelarSaidaHistorica}
         rotuloConfirmar="Confirmar e registrar"
-        operacaoEmAndamento={enviando}
-      />
+        ocupado={enviando}
+      >
+        <Campo id="motivo-saida-historica" rotulo="Motivo" erro={erroHistorico || undefined}>
+          <CampoTexto
+            valor={motivoHistorico}
+            onValor={setMotivoHistorico}
+            maxLength={200}
+            placeholder="Ex.: saída do diário de papel"
+          />
+        </Campo>
+      </DialogoConfirmacao>
     </Box>
   );
 }

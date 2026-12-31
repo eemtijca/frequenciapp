@@ -26,6 +26,7 @@ import {
 } from "@/domain/frequencia-personalizada";
 import { limiaresDoPainel } from "@/domain/relatorios";
 import { resumirSemanaDaTurma, type ResumoSemanaTurma } from "@/domain/resumo-semana";
+import { contar } from "@/domain/texto";
 import { pedir } from "@/lib/api-cliente";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { BarraProgresso } from "@/components/ui/mui/barra-progresso";
@@ -37,12 +38,12 @@ import {
   CartaoDia,
   CorpoResumo,
   ResumoVazio,
-  rotuloContagem,
   SecaoResumo,
 } from "@/components/resumo-semanal/base";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
 import { GraficoEvolucao, GraficoRosca } from "@/components/graficos/graficos-sob-demanda";
 import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface Props {
   turmas: Turma[];
@@ -77,18 +78,6 @@ interface DadosSemana {
 const LIMITE_ALUNOS = 5;
 const LIMITE_MOVIMENTACOES = 8;
 
-const VISUALMENTE_OCULTO = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
-
 function horarioDoDia(dia: { feriado: string | null; salva: boolean; previsto: boolean }): {
   rotulo: string;
   tom: "salva" | "pendente" | "neutro";
@@ -110,7 +99,7 @@ function RankingAlunos({ resumo }: { resumo: ResumoSemanaTurma }) {
   return (
     <Stack spacing={1.5}>
       <Table size="small" sx={{ tableLayout: "fixed", textAlign: "left" }}>
-        <Typography component="caption" sx={VISUALMENTE_OCULTO}>
+        <Typography component="caption" sx={somenteLeitor}>
           Alunos com mais faltas na semana
         </Typography>
         <TableHead>
@@ -185,7 +174,7 @@ function RankingAlunos({ resumo }: { resumo: ResumoSemanaTurma }) {
           tamanho="pequeno"
           aria-expanded={listaCompleta}
           onClick={() => setListaCompleta((valor) => !valor)}
-          sx={{ alignSelf: "flex-start", px: 0 }}
+          sx={{ alignSelf: "flex-start" }}
         >
           {listaCompleta ? "Mostrar menos" : "Ver a lista completa"}
         </Botao>
@@ -236,7 +225,7 @@ function ListaMovimentacoes({
                 {item.horario ? ` · ${item.horario}` : ""}
               </Typography>
             </Box>
-            <Selo rotulo={item.tipo} tom="neutro" tamanho="pequeno" />
+            <Selo rotulo={item.tipo} tom="neutro" />
           </ListItem>
         ))}
       </List>
@@ -246,7 +235,7 @@ function ListaMovimentacoes({
           tamanho="pequeno"
           aria-expanded={completa}
           onClick={() => setCompleta((valor) => !valor)}
-          sx={{ alignSelf: "flex-start", px: 0 }}
+          sx={{ alignSelf: "flex-start" }}
         >
           {completa ? "Mostrar menos" : "Ver a lista completa"}
         </Botao>
@@ -495,7 +484,7 @@ export function VistaResumoSemana({
         }
       />
       <CorpoResumo>
-        <Typography component="p" role="status" aria-live="polite" sx={VISUALMENTE_OCULTO}>
+        <Typography component="p" role="status" aria-live="polite" sx={somenteLeitor}>
           {!pronto && !resumo.erro ? "Carregando resumo da semana..." : resumo.anuncio}
         </Typography>
         {resumo.erro && pronto ? (
@@ -575,7 +564,6 @@ export function VistaResumoSemana({
                 </Box>
                 <Selo
                   tom={totalPendencias === 0 ? "sucesso" : "atencao"}
-                  tamanho="pequeno"
                   rotulo={
                     <Box
                       component="span"
@@ -589,7 +577,7 @@ export function VistaResumoSemana({
                       <span>
                         {totalPendencias === 0
                           ? "Sem pendências"
-                          : `${totalPendencias} ${totalPendencias === 1 ? "pendência" : "pendências"}`}
+                          : contar(totalPendencias, "pendência")}
                       </span>
                     </Box>
                   }
@@ -717,7 +705,7 @@ export function VistaResumoSemana({
                 >
                   <GraficoRosca
                     tomValores="falta"
-                    titulo={`Faltas, justificadas e presentes de ${item.rotulo}: ${totalMarcas} ${totalMarcas === 1 ? "registro" : "registros"} (F + FJ + P)`}
+                    titulo={`Faltas, justificadas e presentes de ${item.rotulo}: ${contar(totalMarcas, "registro")} (F + FJ + P)`}
                     rotuloTotal="F + FJ + P"
                     // Cores semânticas da Chamada: F em vermelho, FJ em azul e P em verde.
                     fatias={[
@@ -774,7 +762,7 @@ export function VistaResumoSemana({
                     const detalhe = [
                       dia.feriado ? `Feriado: ${dia.feriado}` : "",
                       dia.parciais > 0
-                        ? `${dia.parciais} ${dia.parciais === 1 ? "presença parcial" : "presenças parciais"}`
+                        ? contar(dia.parciais, "presença parcial", "presenças parciais")
                         : "",
                     ]
                       .filter(Boolean)
@@ -859,7 +847,7 @@ export function VistaResumoSemana({
                 onAbertoChange={(valor) => alternar(`${item.turmaId}:pendencias`, valor)}
                 resumo={
                   <Selo
-                    rotulo={`${totalPendencias} ${totalPendencias === 1 ? "dia" : "dias"}`}
+                    rotulo={contar(totalPendencias, "dia")}
                     tom={totalPendencias === 0 ? "sucesso" : "atencao"}
                     component="span"
                   />
@@ -909,7 +897,7 @@ export function VistaResumoSemana({
                 resumo={
                   <Selo
                     component="span"
-                    rotulo={rotuloContagem(item.alunos.length, "aluno", "alunos")}
+                    rotulo={contar(item.alunos.length, "aluno")}
                     tom="neutro"
                   />
                 }
@@ -928,7 +916,7 @@ export function VistaResumoSemana({
                   resumo={
                     <Selo
                       component="span"
-                      rotulo={rotuloContagem(item.saidas.length, "saída", "saídas")}
+                      rotulo={contar(item.saidas.length, "saída")}
                       tom="neutro"
                     />
                   }
@@ -976,7 +964,7 @@ export function VistaResumoSemana({
             resumo={
               <Selo
                 component="span"
-                rotulo={rotuloContagem(movimentacoes.length, "registro", "registros")}
+                rotulo={contar(movimentacoes.length, "registro")}
                 tom="neutro"
               />
             }

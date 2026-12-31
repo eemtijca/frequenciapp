@@ -511,21 +511,6 @@ export async function abrirNotificacoes(page: Page): Promise<void> {
   await conta.getByRole("menuitem", { name: "Notificações", exact: true }).click();
 }
 
-/** Abre o seletor de tema no cabeçalho móvel ou no menu da conta. */
-export async function abrirSeletorTema(page: Page): Promise<Locator> {
-  const noCabecalho = page.getByRole("banner").getByRole("button", { name: /tema/i });
-  if (await noCabecalho.isVisible().catch(() => false)) {
-    await noCabecalho.click();
-  } else {
-    const navegacao = await abrirNavegacao(page);
-    const conta = await abrirMenuConta(page, navegacao);
-    await conta.getByRole("button", { name: /tema/i }).click();
-  }
-  const temas = page.getByRole("radiogroup", { name: "Tema do aplicativo" });
-  await expect(temas).toBeVisible();
-  return temas;
-}
-
 /** Escolhe a turma de origem na Grade, no seletor móvel ou nos botões do desktop. */
 export async function escolherTurmaNaGrade(page: Page, nome: RegExp): Promise<void> {
   const grade = page.getByRole("region", { name: "Grade de frequência", exact: true });

@@ -1,6 +1,9 @@
 // Gestão de chaves do BI no rascunho: aplicação sem senha na seção,
 // confirmação com senha no lote, segredo único e desfazer antes de salvar.
-import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
+import {
+  abrirConfiguracoesDaGestao,
+  acaoSalvarConfiguracoes,
+} from "../../helpers/categorias-configuracoes";
 import { expect, test, type Page } from "@playwright/test";
 import { comBanco, ADMIN_E2E } from "../helpers/banco";
 import { aguardarHidratacao, escolherHorario, trocarVisao } from "../helpers/pagina";
@@ -45,10 +48,7 @@ test("cria no rascunho, exige a senha no lote e mostra o segredo uma única vez"
   await expect(secao.getByRole("heading", { name: `${prefixo} Principal` })).toBeVisible();
 
   // Sem a senha, o lote não é gravado e o diálogo de revisão permanece.
-  await page
-    .getByRole("banner")
-    .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
-    .click();
+  await acaoSalvarConfiguracoes(page).click();
   const revisao = page.getByRole("alertdialog", { name: "Salvar configurações?" });
   await expect(revisao.getByLabel("Senha do administrador", { exact: true })).toBeVisible();
   await revisao.getByLabel("Senha do administrador", { exact: true }).fill(ADMIN_E2E.senha);
@@ -136,10 +136,7 @@ test("falha do lote mantém o rascunho e a revogação pode ser desfeita antes d
 
   // Falha de transporte: o rascunho não é perdido.
   await page.route("**/api/configuracoes/lote", (rota) => rota.abort("failed"));
-  await page
-    .getByRole("banner")
-    .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
-    .click();
+  await acaoSalvarConfiguracoes(page).click();
   const revisao = page.getByRole("alertdialog", { name: "Salvar configurações?" });
   await revisao.getByLabel("Senha do administrador", { exact: true }).fill(ADMIN_E2E.senha);
   await revisao.getByRole("button", { name: "Salvar configurações", exact: true }).click();

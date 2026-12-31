@@ -2,6 +2,7 @@
 // diagnóstico mensal, recuperação de acesso e conferência antes de salvar o mapa.
 import {
   abrirConfiguracoesDaGestao,
+  acaoSalvarConfiguracoes,
   selecionarCategoriaConfiguracoes,
 } from "../../helpers/categorias-configuracoes";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -167,9 +168,9 @@ test("confere o mês sem gravar, identifica a turma ausente e leva à revisão c
   const escritasAntes = totalEscritas();
   const abasAntes = google.abas();
   const dialogo = await abrirAssistente(page, cartao);
-  await expect(dialogo.getByRole("button", { name: /^Mês da conferência:/ })).toContainText(
-    rotuloMes(mes),
-  );
+  await expect(
+    dialogo.getByRole("button", { name: `Mês da conferência: ${rotuloMes(mes)}` }),
+  ).toBeVisible();
   await expect(dialogo.getByText("Esta conferência apenas lê a planilha.")).toBeVisible();
   await conferir(page, dialogo);
   const lista = dialogo.getByRole("list", { name: "Conferência por turma" });
@@ -250,9 +251,9 @@ test("retira a confirmação antiga após erro de acesso ou troca de mês e perm
   await calendario.getByRole("button", { name: nomeDoMes(anterior), exact: true }).click();
   await expect(dialogo.getByText("Acesso conferido", { exact: true })).toHaveCount(0);
   await expect(dialogo.getByRole("list", { name: "Conferência por turma" })).toHaveCount(0);
-  await expect(dialogo.getByRole("button", { name: /^Mês da conferência:/ })).toContainText(
-    rotuloMes(anterior),
-  );
+  await expect(
+    dialogo.getByRole("button", { name: `Mês da conferência: ${rotuloMes(anterior)}` }),
+  ).toBeVisible();
   await conferir(page, dialogo);
   await expect(dialogo.getByText("0/2 conferidas", { exact: true })).toBeVisible();
   await expect(dialogo.getByRole("listitem").filter({ hasText: "E2E Ano A" })).toContainText(
@@ -359,10 +360,7 @@ test("desativa a planilha no rascunho e só aplica depois de salvar", async ({ p
   expect(lotes).toBe(0);
 
   await ativa.click();
-  const revisar = page
-    .getByRole("banner")
-    .getByRole("button", { name: /^Salvar(?: alterações)?$/ });
-  await revisar.click();
+  await acaoSalvarConfiguracoes(page).click();
   const revisao = page.getByRole("alertdialog", { name: "Salvar configurações?" });
   await expect(revisao).toContainText("Planilhas");
   expect(lotes).toBe(0);

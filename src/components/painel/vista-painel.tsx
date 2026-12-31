@@ -18,7 +18,7 @@ import type {
   Serie,
   Turma,
 } from "@/domain/frequencia";
-import { alunoDesistenteNoDia, exibirOrigemNaChamada, rotuloDiaSemana } from "@/domain/frequencia";
+import { alunoDesistenteNoDia, exibirOrigemNaChamada } from "@/domain/frequencia";
 import {
   coberturaDoDia,
   desistenciasNoDia,
@@ -32,9 +32,8 @@ import {
 import { ErroApi, pedir } from "@/lib/api-cliente";
 import { estadoDeErro } from "@/lib/estado-http";
 import { Alerta } from "@/components/ui/mui/alerta";
-import { AtualizadoDaVisao } from "@/components/ui/mui/atualizado-em";
 import { BarraProgresso } from "@/components/ui/mui/barra-progresso";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { Botao } from "@/components/ui/mui/botao";
 import { Cartao, CartaoCabecalho, CartaoConteudo, CartaoTitulo } from "@/components/ui/mui/cartao";
 import type { VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { Selo } from "@/components/ui/mui/selo";
@@ -44,7 +43,6 @@ import {
 } from "@/domain/frequencia-personalizada";
 import { FAMILIA_DISPLAY } from "@/theme/tipografia";
 import { VistaResumoSemana } from "@/components/chamada/resumo-semana";
-import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
 import { GraficoRosca } from "@/components/graficos/graficos-sob-demanda";
 import { categoriasDaSerie } from "@/components/painel/categorias-do-painel";
@@ -56,9 +54,9 @@ import {
   useContextoAtualizacao,
   useAtualizacaoTela,
 } from "@/components/atualizacao/contexto-atualizacao";
-import { TOKENS_LAYOUT } from "@/theme/layout";
-import { cor, raio, sombraSoNoClaro, tipo } from "@/theme/sistema";
+import { cor, raio, sombraSoNoClaro, somenteLeitor } from "@/theme/sistema";
 import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
+import { NavegacaoDia } from "@/components/ui/navegacao-periodo";
 
 interface Props {
   ativo: boolean;
@@ -107,21 +105,6 @@ const NIVEIS = {
   },
 } as const;
 
-const TEXTO_OCULTO = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0 0 0 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
-
-/** Setas da data: 40 px no desktop, como na referência, e o alvo de toque no celular. */
-const TAMANHO_NAVEGACAO = { xs: TOKENS_LAYOUT.alvoToque, lg: 40 } as const;
-
 function severidadeDoErro(variante: VarianteEstado): "warning" | "error" {
   return variante === "offline" || variante === "indisponivel" ? "warning" : "error";
 }
@@ -135,7 +118,7 @@ function EsqueletoRosca() {
       spacing={2.5}
       sx={{ alignItems: "center", width: "100%" }}
     >
-      <Typography sx={TEXTO_OCULTO}>Carregando indicadores...</Typography>
+      <Typography sx={somenteLeitor}>Carregando indicadores...</Typography>
       <Skeleton variant="circular" width={176} height={176} sx={{ flexShrink: 0 }} />
       <Stack spacing={1} sx={{ width: "100%", minWidth: 0 }}>
         <Skeleton variant="rounded" height={44} />
@@ -310,7 +293,6 @@ export default function VistaPainel({
   }, [turmas, ativos, frequenciasDoDia, foraDoPeriodo, semAula]);
 
   const rotuloDia = dia.split("-").reverse().join("/");
-  const diaDaSemana = dia ? rotuloDiaSemana(dia) : "";
   const temDadosDoDia = compartilhado || doDia?.dia === dia;
   useLeituraDaVisao(ativo && !nav.resumo && !temDadosDoDia && !falhaDoDia);
   const carregandoPainel = carregando && !temDadosDoDia;
@@ -521,119 +503,17 @@ export default function VistaPainel({
         },
       }}
     >
-      <Stack
-        component="header"
-        direction={{ xs: "column", sm: "row" }}
-        spacing={2}
-        sx={{
-          justifyContent: "space-between",
-          alignItems: { sm: "flex-start" },
-          mb: { xs: 2, sm: 3 },
-        }}
-      >
-        <Box sx={{ minWidth: 0 }}>
-          <Typography component="h1" sx={{ ...tipo.destaqueMovel, color: cor.naSuperficie }}>
-            <Box component="span" sx={{ display: { xs: "inline", sm: "none" } }}>
-              Painel
-            </Box>
-            <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
-              Resumo da escola
-            </Box>
-          </Typography>
-          <Typography
-            sx={{
-              ...tipo.corpoMedio,
-              color: cor.naSuperficieVariante,
-              display: { xs: "none", sm: "block" },
-            }}
-          >
-            Acompanhe a frequência diária, cobertura das chamadas e faltas por série.
-          </Typography>
-        </Box>
-
-        <Stack
-          spacing={0.75}
-          sx={{
-            alignItems: { xs: "stretch", sm: "flex-end" },
-            width: { xs: "100%", sm: "auto" },
-          }}
-        >
-          <Stack
-            direction="row"
-            spacing={1}
-            sx={{ alignItems: "center", width: { xs: "100%", sm: "auto" }, flexShrink: 0 }}
-          >
-            <BotaoIcone
-              rotulo="Dia anterior"
-              icone={<Simbolo nome="chevron_left" />}
-              variante="contorno"
-              onClick={() => nav.anterior()}
-              sx={{
-                width: TAMANHO_NAVEGACAO,
-                height: TAMANHO_NAVEGACAO,
-                flexShrink: 0,
-                borderColor: cor.contorno,
-              }}
-            />
-            <Box sx={{ minWidth: { xs: 0, sm: 272 }, flex: { xs: 1, sm: "0 0 auto" } }}>
-              <SeletorPeriodo
-                id="dia-painel"
-                modo="dia"
-                valor={nav.resumo ? (nav.domingo ?? "") : dia}
-                max={diaCorrente}
-                calendarioSemanal
-                mostrarSelo={!nav.resumo}
-                rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Dia do painel"}
-                rotulo={nav.resumo ? (nav.rotuloResumo ?? "") : rotuloDia}
-                detalhe={nav.resumo ? "semana" : diaDaSemana}
-                comIcone
-                fundoDeCartao
-                alturaDesktop={40}
-                aoHoje={() => {
-                  setCarregando(false);
-                  nav.voltarParaHoje();
-                }}
-                hojeAtivo={nav.hojeAtivo}
-                onAbertoChange={setCalendarioAberto}
-                onValor={(proximo) => nav.escolherDia(proximo)}
-              />
-            </Box>
-            <BotaoIcone
-              rotulo="Dia seguinte"
-              icone={<Simbolo nome="chevron_right" />}
-              variante="contorno"
-              disabled={nav.seguinteDesabilitado}
-              onClick={() => nav.seguinte()}
-              sx={{
-                width: TAMANHO_NAVEGACAO,
-                height: TAMANHO_NAVEGACAO,
-                flexShrink: 0,
-                borderColor: cor.contorno,
-              }}
-            />
-          </Stack>
-          {!nav.resumo && (
-            <AtualizadoDaVisao fuso={fuso} sx={{ display: { xs: "inline-flex", lg: "none" } }} />
-          )}
-        </Stack>
-      </Stack>
+      <Box sx={{ mb: { xs: 2, sm: 3 } }}>
+        <NavegacaoDia
+          id="dia-painel"
+          nav={nav}
+          max={diaCorrente}
+          rotuloAcessivel="Dia do painel"
+          onAbertoChange={setCalendarioAberto}
+        />
+      </Box>
 
       <Stack spacing={{ xs: 2, sm: 2.5 }}>
-        {nav.mostrarVoltar && (
-          <Botao
-            type="button"
-            variante="contorno"
-            icone={<Simbolo nome="replay" />}
-            onClick={() => {
-              setCarregando(false);
-              nav.voltarParaHoje();
-            }}
-            sx={{ alignSelf: "flex-start" }}
-          >
-            Voltar para hoje
-          </Botao>
-        )}
-
         {nav.resumo && nav.semana ? (
           <VistaResumoSemana
             turmas={turmas}
@@ -849,7 +729,7 @@ export default function VistaPainel({
                             type="button"
                             variante="texto"
                             onClick={() => onAbrirPendencias(dia)}
-                            sx={{ alignSelf: "flex-start", px: 0, color: "inherit" }}
+                            sx={{ alignSelf: "flex-start", color: "inherit" }}
                           >
                             Revisar pendências
                             <Simbolo nome="arrow_forward" tamanho={16} sx={{ ml: 0.5 }} />

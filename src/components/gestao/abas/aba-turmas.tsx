@@ -310,10 +310,9 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
         aberto={dialogoAberto}
         onFechar={() => setDialogoAberto(false)}
         titulo={emEdicao ? `Editar turma ${emEdicao.rotulo}` : "Nova turma"}
-        quebrarTitulo
         acoes={
           <>
-            <Botao variante="texto" onClick={() => setDialogoAberto(false)}>
+            <Botao variante="suave" onClick={() => setDialogoAberto(false)}>
               Cancelar
             </Botao>
             <Botao variante="principal" carregando={enviando} onClick={() => void submeter()}>
@@ -363,11 +362,10 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
       <DialogoConfirmacao
         aberto={excluirAlvo !== null}
         titulo={`Excluir a turma ${excluirAlvo?.rotulo ?? ""}?`}
-        quebrarTitulo
         descricao="A exclusão só é possível quando a turma não tem alunos nem frequências."
         rotuloConfirmar="Excluir"
         destrutivo
-        operacaoEmAndamento={excluirAlvo !== null && chaveAtiva === excluirAlvo.id}
+        ocupado={excluirAlvo !== null && chaveAtiva === excluirAlvo.id}
         onConfirmar={() => {
           const alvo = excluirAlvo;
           setExcluirAlvo(null);

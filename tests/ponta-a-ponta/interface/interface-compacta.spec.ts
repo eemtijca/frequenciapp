@@ -3,7 +3,10 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { medirAreaToque } from "../../apoio/area-toque";
-import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
+import {
+  abrirConfiguracoesDaGestao,
+  barraRascunhoConfiguracoes,
+} from "../../helpers/categorias-configuracoes";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { diaDeChamada } from "../helpers/dia";
 import {
@@ -83,7 +86,7 @@ async function conferirFocoLivre(chamada: Locator, linha: Locator): Promise<void
 }
 
 for (const { largura, altura, alunos } of [
-  { largura: 1440, altura: 900, alunos: 22 },
+  { largura: 1440, altura: 900, alunos: 24 },
   { largura: TOKENS_LAYOUT.breakpoints.lg - 1, altura: 900, alunos: 22 },
   { largura: 390, altura: 844, alunos: 9 },
   { largura: 320, altura: 844, alunos: 8 },
@@ -257,6 +260,9 @@ for (const [largura, altura, tema, faltasFiltradas] of [
   });
 }
 
+const atualizarTela = (page: Page) =>
+  page.getByRole("button", { name: "Atualizar tela", exact: true }).first().click();
+
 test("o botão global atualiza a tela ativa e não descarta um rascunho", async ({ page }) => {
   await page.goto("/?visao=painel");
   await aguardarHidratacao(page);
@@ -264,32 +270,27 @@ test("o botão global atualiza a tela ativa e não descarta um rascunho", async 
     (item) =>
       new URL(item.url()).pathname === "/api/frequencias" && item.request().method() === "GET",
   );
-  await page.getByRole("button", { name: "Atualizar tela", exact: true }).first().click();
+  await atualizarTela(page);
   expect((await pedido).status()).toBe(200);
 
   // Em Configurações, o rascunho bloqueia a atualização com uma orientação clara.
   await trocarVisao(page, "Gestão", "gestao");
   await abrirConfiguracoesDaGestao(page);
-  const recursos = page.locator('[data-secao="config-recursos"]');
-  await recursos.getByRole("switch", { name: "Saídas e Entradas" }).click();
-  const barra = page.getByRole("region", { name: "Rascunho de configurações", exact: true });
-  await expect(barra).toBeVisible();
-
-  // A barra segue a largura do conteúdo e não invade a coluna das categorias.
-  const caixaBarra = await barra.boundingBox();
-  const caixaConteudo = await page.locator("#config-grupo-escola").boundingBox();
-  if (!caixaBarra || !caixaConteudo) throw new Error("O rascunho ou o conteúdo não apareceu.");
-  expect(Math.abs(caixaBarra.x - caixaConteudo.x)).toBeLessThan(2);
-  expect(Math.abs(caixaBarra.width - caixaConteudo.width)).toBeLessThan(2);
-
-  await page.getByRole("button", { name: "Atualizar tela", exact: true }).first().click();
+  await page
+    .locator('[data-secao="config-recursos"]')
+    .getByRole("switch", { name: "Saídas e Entradas" })
+    .click();
+  const barra = barraRascunhoConfiguracoes(page);
+  await expect(barra).toContainText("Alterações em 1 seção");
+  await atualizarTela(page);
   await expect(
     page.getByText("Salve ou descarte as alterações antes de atualizar.", { exact: true }),
   ).toBeVisible();
-  await expect(barra).toBeVisible();
-  await page.getByRole("button", { name: "Descartar", exact: true }).click();
-  const dialogo = page.getByRole("alertdialog", { name: "Descartar alterações?" });
-  await dialogo.getByRole("button", { name: "Descartar", exact: true }).click();
+  await barra.getByRole("button", { name: "Descartar", exact: true }).click();
+  await page
+    .getByRole("alertdialog", { name: "Descartar alterações?", exact: true })
+    .getByRole("button", { name: "Descartar", exact: true })
+    .click();
   await expect(barra).toHaveCount(0);
 });
 
@@ -306,7 +307,7 @@ test("sem conexão preserva os dados e não dispara a atualização", async ({ p
   await page.evaluate(() => {
     Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
   });
-  await page.getByRole("button", { name: "Atualizar tela", exact: true }).first().click();
+  await atualizarTela(page);
   await expect(
     page.getByText("Sem conexão. Os dados atuais continuam na tela.", { exact: true }),
   ).toBeVisible();

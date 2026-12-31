@@ -1,6 +1,7 @@
 // Monta cada painel na primeira visita e o preserva fora da árvore acessível ao sair.
 import { useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
+import { COLUNA_DA_TELA } from "@/components/layout/layout-conteudo";
 import { LimiteLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 
 interface Painel<T extends string> {
@@ -26,7 +27,7 @@ export function PaineisVisitados<T extends string>({
         key={valor}
         hidden={oculto}
         inert={oculto}
-        sx={{ minWidth: 0, "&[hidden]": { display: "none" } }}
+        sx={{ ...COLUNA_DA_TELA, "&[hidden]": { display: "none" } }}
       >
         <LimiteLeituraDaVisao ativo={!oculto}>{conteudo}</LimiteLeituraDaVisao>
       </Box>

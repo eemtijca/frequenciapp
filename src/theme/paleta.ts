@@ -83,6 +83,8 @@ export interface PapeisSistema {
   fundoControleRealce: string;
   /** Selos neutros, trilho do segmentado e avatar neutro: container no claro, high no escuro. */
   fundoNeutro: string;
+  /** Seta e selo sobre uma área em tom: lowest no claro, high no escuro. */
+  fundoSobreTom: string;
   /** Trilho das barras de progresso: high no claro, highest no escuro. */
   fundoTrilha: string;
   /** Quadrado da marca e avatar da conta: primary no claro, primary-container no escuro. */
@@ -97,6 +99,8 @@ declare module "@mui/material/styles" {
 
   interface Palette {
     baseShadow: string;
+    /** Sombra de botões e seletores, só no esquema claro (ADR-113). */
+    sombraCurta: string;
     bordaControle: string;
     falta: CorSemantica;
     justificada: CorSemantica;
@@ -106,6 +110,7 @@ declare module "@mui/material/styles" {
 
   interface PaletteOptions {
     baseShadow?: string;
+    sombraCurta?: string;
     bordaControle?: string;
     falta?: CorSemanticaOptions;
     justificada?: CorSemanticaOptions;
@@ -168,6 +173,7 @@ export const PAPEIS_CLARO: PapeisSistema = {
   fundoRealce: "#F1F5EF",
   fundoControleRealce: "#F1F5EF",
   fundoNeutro: "#EBEFE9",
+  fundoSobreTom: "#FFFFFF",
   fundoTrilha: "#E6E9E4",
   marca: "#005232",
   naMarca: "#FFFFFF",
@@ -215,6 +221,7 @@ export const PAPEIS_ESCURO: PapeisSistema = {
   fundoRealce: "#1C211D",
   fundoControleRealce: "#272B28",
   fundoNeutro: "#272B28",
+  fundoSobreTom: "#272B28",
   fundoTrilha: "#323632",
   marca: "#1B6B46",
   naMarca: "#FFFFFF",
@@ -329,10 +336,10 @@ export const CORES_CATEGORIAS = [
   { claro: cinza[800], escuro: cinza[200] },
 ] as const;
 
-/** Cores de navegador iguais às barras superiores (fundo de cartão) de cada esquema. */
+/** Cores de navegador iguais à barra do topo, que tem o fundo da página de cada esquema. */
 export const CORES_NAVEGADOR = {
-  claro: PAPEIS_CLARO.fundoCartao,
-  escuro: PAPEIS_ESCURO.fundoCartao,
+  claro: PAPEIS_CLARO.fundoPagina,
+  escuro: PAPEIS_ESCURO.fundoPagina,
 } as const;
 
 export const colorSchemes: Record<"light" | "dark", ColorSystemOptions> = {
@@ -394,6 +401,7 @@ export const colorSchemes: Record<"light" | "dark", ColorSystemOptions> = {
         disabled: "#6F7A71",
       },
       baseShadow: "0 1px 3px rgba(24, 29, 25, 0.05), 0 8px 24px rgba(24, 29, 25, 0.04)",
+      sombraCurta: "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
       sd: PAPEIS_CLARO,
       falta: {
         light: vermelho[500],
@@ -479,6 +487,7 @@ export const colorSchemes: Record<"light" | "dark", ColorSystemOptions> = {
         disabled: "#89938B",
       },
       baseShadow: "0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35)",
+      sombraCurta: "none",
       sd: PAPEIS_ESCURO,
       falta: {
         light: vermelho[300],

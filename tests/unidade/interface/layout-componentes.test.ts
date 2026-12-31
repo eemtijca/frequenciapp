@@ -1,5 +1,5 @@
-// Componentes de layout da Fase 2.1: constantes, variantes de largura,
-// colunas, legenda de tabela, diálogo e guardrails de composição.
+// Componentes de layout: constantes, variantes de largura, colunas,
+// legenda de tabela e guardrails de composição.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +14,6 @@ import { describe, expect, it } from "vitest";
 import { tema } from "@/theme/tema";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { CabecalhoPagina } from "@/components/layout/cabecalho-pagina";
-import { DialogoPadrao } from "@/components/layout/dialogo-padrao";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { FormularioPadrao, TAMANHO_CAMPO } from "@/components/layout/formulario-padrao";
 import { COLUNAS_GRADE, GradeCartoes, TAMANHO_CARTAO } from "@/components/layout/grade-cartoes";
@@ -79,7 +78,7 @@ describe("constantes dos componentes de layout", () => {
       paddingVertical: 16,
       paddingCabecalho: 12,
     });
-    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 24, raio: 24 });
+    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 20, raio: 24 });
   });
 });
 
@@ -274,49 +273,6 @@ describe("tabela padrão", () => {
     expect(html).toContain('aria-label="Tabela de dados"');
     expect(html).not.toContain("<caption");
     expect(html).not.toContain("position:sticky");
-  });
-});
-
-describe("diálogo padrão", () => {
-  it("permanece fechado sem renderizar o conteúdo", () => {
-    const html = renderizar(
-      criar(
-        DialogoPadrao,
-        {
-          aberto: false,
-          onFechar: () => {},
-          titulo: "Confirmar ação",
-        },
-        createElement("p", null, "Conteúdo"),
-      ),
-    );
-    expect(html).not.toContain('role="dialog"');
-    expect(html).not.toContain("Conteúdo");
-  });
-
-  it("liga o nome e a descrição ao alerta nativo e oferece fechamento", () => {
-    const html = renderizar(
-      criar(
-        DialogoPadrao,
-        {
-          aberto: true,
-          onFechar: () => {},
-          titulo: "Confirmar ação",
-          descricao: "Revise os dados.",
-          alerta: true,
-        },
-        createElement("p", null, "Conteúdo"),
-      ),
-    );
-    const dialogo = html.match(/<dialog\b[^>]*>/)?.[0] ?? "";
-    expect(dialogo).toContain('role="alertdialog"');
-    const titulo = dialogo.match(/aria-labelledby="([^"]+)"/)?.[1];
-    const descricao = dialogo.match(/aria-describedby="([^"]+)"/)?.[1];
-    expect(titulo).toBeTruthy();
-    expect(descricao).toBeTruthy();
-    expect(html).toContain(`id="${titulo}"`);
-    expect(html).toContain(`id="${descricao}"`);
-    expect(html).toContain('aria-label="Fechar"');
   });
 });
 

@@ -9,7 +9,9 @@ import { ptBR } from "@mui/x-date-pickers/locales";
 import "dayjs/locale/pt-br";
 import { ProvedorAtualizacao } from "@/components/atualizacao/contexto-atualizacao";
 import VistaHorarios from "@/components/horarios/vista-horarios";
+import { BarraTopo } from "@/components/layout/barra-topo";
 import { LayoutConteudo } from "@/components/layout/layout-conteudo";
+import { BotaoAtualizar } from "@/components/ui/mui/botao-atualizar";
 import { rotuloDeTurma, type Horario, type Turma } from "@/domain/frequencia";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { tema } from "@/theme/tema";
@@ -77,22 +79,26 @@ createRoot(raiz).render(
   <ThemeProvider theme={tema} defaultMode="system" disableTransitionOnChange>
     <CssBaseline enableColorScheme />
     <ProvedorAtualizacao ativo="horarios" atualizadoEmInicial="2026-11-23T11:30:00Z">
-      <Box component="main" sx={{ ml: { lg: `${TOKENS_LAYOUT.gaveta}px` } }}>
-        <LayoutConteudo largura="leitura">
-          <LocalizationProvider
-            dateAdapter={AdapterDayjs}
-            adapterLocale="pt-br"
-            localeText={ptBR.components.MuiLocalizationProvider.defaultProps.localeText}
-          >
-            <VistaHorarios
-              turmas={turmas}
-              diaCorrente="2026-11-23"
-              fuso="America/Fortaleza"
-              editavel={new URLSearchParams(window.location.search).has("edicao")}
-              onMudanca={() => {}}
-            />
-          </LocalizationProvider>
-        </LayoutConteudo>
+      <Box sx={{ ml: { lg: `${TOKENS_LAYOUT.gaveta}px` } }}>
+        <BarraTopo titulo="Horários" largura="leitura" zoom={100}>
+          <BotaoAtualizar fuso="America/Fortaleza" />
+        </BarraTopo>
+        <main>
+          <LayoutConteudo largura="leitura" sobBarra>
+            <LocalizationProvider
+              dateAdapter={AdapterDayjs}
+              adapterLocale="pt-br"
+              localeText={ptBR.components.MuiLocalizationProvider.defaultProps.localeText}
+            >
+              <VistaHorarios
+                turmas={turmas}
+                diaCorrente="2026-11-23"
+                editavel={new URLSearchParams(window.location.search).has("edicao")}
+                onMudanca={() => {}}
+              />
+            </LocalizationProvider>
+          </LayoutConteudo>
+        </main>
       </Box>
     </ProvedorAtualizacao>
   </ThemeProvider>,

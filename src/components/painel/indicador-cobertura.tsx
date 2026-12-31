@@ -15,18 +15,7 @@ import { FAMILIA_DISPLAY } from "@/theme/tipografia";
 import { IndicadorFeriado } from "@/components/painel/indicador-feriado";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
-
-const TEXTO_OCULTO = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0 0 0 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
+import { somenteLeitor } from "@/theme/sistema";
 
 interface Props {
   turmas: CoberturaTurmaDia[];
@@ -74,7 +63,7 @@ export function IndicadorCobertura({ turmas, escopo, feriado, carregando }: Prop
       {feriado ? (
         <>
           <IndicadorFeriado nome={feriado} />
-          <Typography sx={TEXTO_OCULTO}>Não há chamadas pendentes nesta data.</Typography>
+          <Typography sx={somenteLeitor}>Não há chamadas pendentes nesta data.</Typography>
         </>
       ) : carregando ? (
         <Skeleton variant="rounded" width="100%" height={64} />
@@ -103,7 +92,7 @@ export function IndicadorCobertura({ turmas, escopo, feriado, carregando }: Prop
               descritoPor={esperados > 0 ? descricaoId : undefined}
               testId="cobertura-preenchida"
             />
-            <Typography id={descricaoId} sx={TEXTO_OCULTO}>
+            <Typography id={descricaoId} sx={somenteLeitor}>
               {turmas
                 .map((item) => `${item.turma.rotulo}: ${item.concluida ? "concluída" : "pendente"}`)
                 .join("; ")}

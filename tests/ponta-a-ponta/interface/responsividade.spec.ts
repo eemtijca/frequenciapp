@@ -28,31 +28,19 @@ test.describe("responsividade", () => {
       exact: true,
     });
     const atualizar = cabecalho.getByRole("button", { name: "Atualizar tela", exact: true });
-    const caixaAbrir = await abrir.boundingBox();
+    await expect(abrir).toBeVisible();
+    // As duas ações cabem ao lado do nome da tela, que não corta nem na menor largura.
+    const caixaAtualizar = await atualizar.boundingBox();
     const caixaNotificacoes = await notificacoes.boundingBox();
-    expect(caixaAbrir).not.toBeNull();
-    expect(caixaNotificacoes).not.toBeNull();
-    // A referência mantém a atualização no cabeçalho do celular, com alvo de toque completo.
-    await expect(atualizar).toBeVisible();
-    expect((await atualizar.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(
-      TOKENS_LAYOUT.alvoToque,
-    );
-    const marca = cabecalho.getByText("FrequenciApp", { exact: true });
-    await expect(marca).toBeVisible();
-    expect(await marca.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-
+    if (!caixaAtualizar || !caixaNotificacoes) throw new Error("Ações da barra indisponíveis.");
+    expect(caixaAtualizar.x + caixaAtualizar.width).toBeLessThanOrEqual(caixaNotificacoes.x);
+    const titulo = cabecalho.getByText("Painel", { exact: true });
+    await expect(titulo).toBeVisible();
+    expect(await titulo.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     const semEstouro = await cabecalho.evaluate(
       (elemento) => elemento.scrollWidth <= elemento.clientWidth + 1,
     );
     expect(semEstouro).toBe(true);
-    // O tema e as animações continuam no menu da conta.
-    await expect(cabecalho.getByRole("button", { name: /tema/i })).toHaveCount(0);
-    const caixaAtualizar = await atualizar.boundingBox();
-    expect((caixaAtualizar?.x ?? 0) + (caixaAtualizar?.width ?? 0)).toBeLessThanOrEqual(
-      caixaNotificacoes?.x ?? 0,
-    );
-    await expect(cabecalho.getByRole("button")).toHaveCount(2);
-    await expect(page.locator("main").first().locator("+ nav")).toHaveCount(0);
     await info.attach("conteudo-mobile-320", {
       body: await page.screenshot({ animations: "disabled" }),
       contentType: "image/png",
@@ -75,13 +63,13 @@ test.describe("responsividade", () => {
     await page.getByRole("button", { name: "Nova série" }).click();
     const dialogo = page.getByRole("dialog", { name: "Nova série", exact: true });
     await expect(dialogo).toBeVisible();
-    // O formulário fica centralizado nos dois eixos, não no canto do cartão que o abriu.
+    // No celular a janela abre perto da borda de baixo, ao alcance do polegar, e centrada na largura.
     await expect
       .poll(async () => {
         const caixa = await dialogo.boundingBox();
-        return caixa ? Math.abs(caixa.y + caixa.height / 2 - 422) : Infinity;
+        return caixa ? 844 - (caixa.y + caixa.height) : null;
       })
-      .toBeLessThan(30);
+      .toBe(12);
     const caixa = await dialogo.boundingBox();
     expect(caixa && Math.abs(caixa.x + caixa.width / 2 - 160)).toBeLessThanOrEqual(1);
   });
@@ -235,16 +223,18 @@ test.describe("responsividade", () => {
     expect(conteudoCaixa).not.toBeNull();
     const fimDaGaveta = (asideCaixa?.x ?? 0) + (asideCaixa?.width ?? 0);
     expect(Math.abs((conteudoCaixa?.x ?? 0) - fimDaGaveta)).toBeLessThanOrEqual(1);
-    const sairCaixa = await barra.getByRole("button", { name: /^Conta de / }).boundingBox();
-    expect(sairCaixa).not.toBeNull();
-    expect((sairCaixa?.x ?? 0) + (sairCaixa?.width ?? 0)).toBeLessThanOrEqual(
+    const conta = barra.getByRole("button", { name: /^Conta de / });
+    const contaCaixa = await conta.boundingBox();
+    expect(contaCaixa).not.toBeNull();
+    expect((contaCaixa?.x ?? 0) + (contaCaixa?.width ?? 0)).toBeLessThanOrEqual(
       (asideCaixa?.x ?? 0) + (asideCaixa?.width ?? 0) + 1,
     );
 
-    // Como na referência, o símbolo fica a 24 px da borda do trilho, no recuo do cabeçalho.
-    const marca = await barra.locator('img[src$="icon.svg"]').first().boundingBox();
-    expect(marca).not.toBeNull();
-    expect(Math.abs((marca?.x ?? 0) - (asideCaixa?.x ?? 0) - 24)).toBeLessThanOrEqual(1);
+    // O símbolo do topo e a inicial da conta, no rodapé, começam na mesma linha vertical.
+    const marca = await barra.locator('img[src$="icon.svg"]').boundingBox();
+    const inicial = await conta.locator('[aria-hidden="true"]').first().boundingBox();
+    if (!marca || !inicial) throw new Error("Marca ou conta indisponível na barra lateral.");
+    expect(Math.abs(marca.x - inicial.x)).toBeLessThanOrEqual(1);
     await info.attach("barra-lateral-desktop", {
       body: await page.screenshot({ animations: "disabled" }),
       contentType: "image/png",

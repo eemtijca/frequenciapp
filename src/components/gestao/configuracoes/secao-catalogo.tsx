@@ -6,7 +6,7 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { Botao } from "@/components/ui/mui/botao";
-import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
+import { ESPACO_COMPOSICAO } from "@/theme/layout";
 import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
@@ -44,7 +44,6 @@ export default function SecaoCatalogo({ id, titulo, resumo, acao, editor, childr
           aria-controls={`${id}-editor`}
           icone={!adicionando ? <Simbolo nome="add" /> : undefined}
           onClick={() => setAdicionando((aberto) => !aberto)}
-          sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
         >
           {adicionando ? "Recolher formulário" : acao}
         </Botao>

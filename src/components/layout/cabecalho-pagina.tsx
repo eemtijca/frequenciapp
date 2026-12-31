@@ -12,6 +12,8 @@ interface CabecalhoPaginaProps {
   descricao?: string;
   acoes?: ReactNode;
   compacto?: boolean;
+  /** Na casca, a barra do topo já tem o nível 1. */
+  nivel?: 1 | 2;
 }
 
 export function CabecalhoPagina({
@@ -19,6 +21,7 @@ export function CabecalhoPagina({
   descricao,
   acoes,
   compacto = false,
+  nivel = 1,
 }: CabecalhoPaginaProps) {
   return (
     <Stack
@@ -35,7 +38,7 @@ export function CabecalhoPagina({
       }}
     >
       <Stack spacing={ESPACO_COMPOSICAO.tituloDescricao} useFlexGap sx={{ minWidth: 0 }}>
-        <Typography component="h1" sx={tipo.mancheteGrande}>
+        <Typography component={`h${nivel}`} sx={tipo.mancheteGrande}>
           {titulo}
         </Typography>
         {descricao ? (

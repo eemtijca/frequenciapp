@@ -179,7 +179,6 @@ export function DialogoPrepararMes({
         variante="contorno"
         disabled={disabled || ocupada || turmas.length === 0}
         icone={<Simbolo nome="calendar_month" />}
-        sx={{ minWidth: 0, whiteSpace: "normal" }}
         onClick={() => {
           setResultados(null);
           setInterrupcao(null);
@@ -197,7 +196,25 @@ export function DialogoPrepararMes({
             ? "Organiza as abas do mês, preservando dias úteis e sábados com chamada salva. Retira Turma atual, domingos e sábados sem chamada. Os meses mais recentes ficam primeiro."
             : `${concluidas} de ${turmas.length} turmas prontas para ${rotuloMes(mes).toLowerCase()}.`
         }
-        tamanho="grande"
+        telaCheiaNoCelular
+        acoes={
+          <>
+            <Botao variante="suave" disabled={ocupada} onClick={fechar}>
+              {resultados === null ? "Cancelar" : "Fechar"}
+            </Botao>
+            {resultados === null || concluidas < turmas.length ? (
+              <Botao
+                variante="principal"
+                disabled={disabled || ocupada || turmas.length === 0}
+                carregando={executando}
+                icone={<Simbolo nome="restart_alt" />}
+                onClick={() => void executar()}
+              >
+                {resultados === null ? `Preparar ${turmas.length} turmas` : "Tentar pendentes"}
+              </Botao>
+            ) : null}
+          </>
+        }
       >
         <Stack spacing={2}>
           {interrupcao ? (
@@ -224,7 +241,6 @@ export function DialogoPrepararMes({
                 valor={mes}
                 max={mesMaximo}
                 rotuloAcessivel="Mês das novas abas"
-                rotulo={rotuloMes(mes)}
                 onValor={onMes}
               />
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -272,23 +288,6 @@ export function DialogoPrepararMes({
               <Typography variant="body2">Preparando {turmaAtual}</Typography>
             </Stack>
           ) : null}
-          <Stack direction="row" spacing={2} sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Botao type="button" variante="contorno" disabled={ocupada} onClick={fechar}>
-              {resultados === null ? "Cancelar" : "Fechar"}
-            </Botao>
-            {resultados === null || concluidas < turmas.length ? (
-              <Botao
-                type="button"
-                variante="principal"
-                disabled={disabled || ocupada || turmas.length === 0}
-                carregando={executando}
-                icone={<Simbolo nome="restart_alt" />}
-                onClick={() => void executar()}
-              >
-                {resultados === null ? `Preparar ${turmas.length} turmas` : "Tentar pendentes"}
-              </Botao>
-            ) : null}
-          </Stack>
         </Stack>
       </Dialogo>
     </>

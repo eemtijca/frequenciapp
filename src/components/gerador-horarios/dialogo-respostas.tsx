@@ -129,12 +129,12 @@ export function DialogoRespostas({
   return (
     <Dialogo
       aberto
-      tamanho="grande"
+      telaCheiaNoCelular
       titulo="Disponibilidade dos professores"
       onFechar={onFechar}
       acoes={
         <>
-          <Botao variante="texto" onClick={onFechar}>
+          <Botao variante="suave" onClick={onFechar}>
             Cancelar
           </Botao>
           <Botao

@@ -284,10 +284,9 @@ export function ProvedorTransicaoSessao({ children }: { children: ReactNode }) {
               aberto
               // Dispensar não confirma a sessão nem autoriza abandonar o expurgo.
               onFechar={() => {}}
-              fecharDesabilitado
+              ocupado
               titulo={mensagens[etapa]}
               descricao="O painel fica oculto até ser possível verificar a sessão."
-              tamanho="pequeno"
               acoes={
                 <Botao
                   variante="contorno"

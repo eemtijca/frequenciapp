@@ -17,9 +17,8 @@ import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
-import { DialogoPadrao } from "@/components/layout/dialogo-padrao";
+import { Dialogo } from "@/components/ui/mui/dialogo";
 import { DialogoMapaLocal } from "@/components/provas/dialogo-mapa-local";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
@@ -76,7 +75,7 @@ export function DialogoLocalDoAluno({
   });
 
   return (
-    <DialogoPadrao
+    <Dialogo
       aberto={aberto}
       onFechar={() => {
         if (!executando) onFechar();
@@ -85,7 +84,7 @@ export function DialogoLocalDoAluno({
       descricao={descricao}
       acoes={
         <>
-          <Botao variante="texto" type="button" disabled={executando} onClick={onFechar}>
+          <Botao variante="suave" type="button" disabled={executando} onClick={onFechar}>
             Cancelar
           </Botao>
           <Botao
@@ -139,7 +138,6 @@ export function DialogoLocalDoAluno({
                   setAberturasDoMapa((atual) => atual + 1);
                   setMapaAberto(true);
                 }}
-                sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
               >
                 {ponto ? "Alterar no mapa" : "Marcar no mapa"}
               </Botao>
@@ -149,7 +147,7 @@ export function DialogoLocalDoAluno({
                   type="button"
                   disabled={executando}
                   onClick={() => setPonto(null)}
-                  sx={{ minHeight: TOKENS_LAYOUT.alvoToque, color: "falta.texto" }}
+                  sx={{ color: "falta.texto" }}
                 >
                   Remover do mapa
                 </Botao>
@@ -176,6 +174,6 @@ export function DialogoLocalDoAluno({
           setErro("");
         }}
       />
-    </DialogoPadrao>
+    </Dialogo>
   );
 }

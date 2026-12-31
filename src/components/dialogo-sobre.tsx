@@ -1,29 +1,24 @@
 "use client";
 
-// Diálogo institucional: privacidade, projeto e licença em cartões, com folha no celular.
-import { useId } from "react";
+// Janela institucional: privacidade, projeto, licença e versão do aplicativo.
+import type { ReactNode } from "react";
 import Box from "@mui/material/Box";
-import { SuperficieModal } from "@/components/ui/mui/superficie-modal";
-import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
-import Divider from "@mui/material/Divider";
-import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
-import Typography from "@mui/material/Typography";
-import { useTheme } from "@mui/material/styles";
-import useMediaQuery from "@mui/material/useMediaQuery";
 import pacote from "../../package.json";
+import { Dialogo } from "@/components/ui/mui/dialogo";
 import { Logotipo } from "@/components/ui/mui/logotipo";
+import { Simbolo } from "@/components/ui/mui/simbolo";
 import { ROTA_PRIVACIDADE } from "@/lib/rotas-publicas";
-import { Simbolo } from "./ui/mui/simbolo";
+import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, espaco, raio, tipo } from "@/theme/sistema";
 
 interface Props {
   aberto: boolean;
   onAbrir: (aberto: boolean) => void;
   onDevolverFoco?: () => void;
 }
+
+const REPOSITORIO = "https://github.com/eemtijca/frequenciapp";
 
 const DESENVOLVEDORES = [
   { nome: "Emanuel Lázaro", url: "https://github.com/emanuellcs" },
@@ -36,279 +31,110 @@ const SALVAGUARDAS = [
   "Integrações opcionais sob controle da gestão.",
 ];
 
-const REPOSITORIO = "https://github.com/eemtijca/frequenciapp";
+function Secao({
+  icone,
+  titulo,
+  children,
+}: {
+  icone: string;
+  titulo: string;
+  children: ReactNode;
+}) {
+  return (
+    <Box
+      component="section"
+      aria-label={titulo}
+      sx={{
+        display: "grid",
+        gap: espaco.sm,
+        p: `${espaco.md} ${espaco.lg}`,
+        border: `1px solid ${cor.contornoVariante}`,
+        borderRadius: raio.lg,
+        ...tipo.corpoMedio,
+      }}
+    >
+      <Box
+        component="h3"
+        sx={{ display: "flex", alignItems: "center", gap: espaco.sm, m: 0, ...tipo.tituloMedio }}
+      >
+        <Simbolo nome={icone} sx={{ color: cor.primaria }} />
+        {titulo}
+      </Box>
+      {children}
+    </Box>
+  );
+}
 
-const ACAO = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: 1,
-  width: "100%",
-  minHeight: 48,
-  px: 1.5,
-  borderRadius: 1,
-  color: "primary.main",
-  "&:hover": { backgroundColor: "action.hover" },
-} as const;
-
-const TITULO_SECAO = {
-  display: "flex",
-  alignItems: "center",
-  gap: 1,
-} as const;
+function Atalho({ href, children }: { href: string; children: string }) {
+  const externo = href.startsWith("http");
+  return (
+    <Link
+      href={href}
+      {...(externo && { target: "_blank", rel: "noopener noreferrer" })}
+      underline="hover"
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        gap: espaco.sm,
+        minHeight: TOKENS_LAYOUT.alvoToque,
+        ...tipo.rotuloGrande,
+        // O fio que o tema põe sob os links ficaria solto na base da área de toque.
+        "&::before": { content: "none" },
+      }}
+    >
+      {children}
+      {externo && <Simbolo nome="open_in_new" tamanho={18} />}
+    </Link>
+  );
+}
 
 export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props) {
-  const tituloId = useId();
-  const descricaoId = useId();
-  const tema = useTheme();
-  const telaPequena = useMediaQuery(tema.breakpoints.down("sm"));
-
-  function fechar() {
-    onAbrir(false);
-  }
-
   return (
-    <SuperficieModal
+    <Dialogo
       aberto={aberto}
-      onFechar={fechar}
+      onFechar={() => onAbrir(false)}
       onFechado={onDevolverFoco}
       devolverFoco={!onDevolverFoco}
-      formato={telaPequena ? "folha" : "central"}
-      rotuloId={tituloId}
-      descricaoId={descricaoId}
+      titulo="Sobre o FrequenciApp"
+      descricao="EEMTI José Cláudio de Araújo"
     >
-      <DialogTitle
-        component="div"
-        sx={{
-          display: "flex",
-          alignItems: "flex-start",
-          gap: 2,
-          p: { xs: 2, sm: 3 },
-          borderBottom: 1,
-          borderColor: "divider",
-          backgroundColor: "background.default",
-        }}
-      >
+      <Box sx={{ display: "flex", alignItems: "center", gap: espaco.md, ...tipo.corpoMedio }}>
         <Logotipo tamanho={48} alt="" />
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography id={tituloId} component="h2" variant="h6">
-            Sobre o FrequenciApp
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
-            EEMTI José Cláudio de Araújo
-          </Typography>
-          <Typography id={descricaoId} variant="caption" color="text.secondary" component="p">
-            Chamada, movimentações e indicadores da escola.
-          </Typography>
+        Chamada, movimentações e indicadores da escola.
+      </Box>
+
+      <Secao icone="shield" titulo="Privacidade e LGPD">
+        Dados de alunos restritos à equipe da escola, com tratamento conforme a LGPD.
+        <Box component="ul" sx={{ m: 0, pl: "20px" }}>
+          {SALVAGUARDAS.map((texto) => (
+            <li key={texto}>{texto}</li>
+          ))}
         </Box>
-        <IconButton
-          aria-label="Fechar"
-          onClick={fechar}
-          sx={{ width: 48, height: 48, flexShrink: 0 }}
-        >
-          <Simbolo nome="close" />
-        </IconButton>
-      </DialogTitle>
+        Solicitações de dados: gestão da escola.
+        <Atalho href={ROTA_PRIVACIDADE}>Como os dados são tratados</Atalho>
+      </Secao>
 
-      <DialogContent
-        sx={{
-          pb: {
-            xs: "calc(16px + env(safe-area-inset-bottom, 0px))",
-            sm: 3,
-          },
-          "& a::before": { content: "none" },
-        }}
-      >
-        <Stack spacing={2} sx={{ pt: { xs: 2, sm: 3 } }}>
-          <Paper
-            component="section"
-            variant="outlined"
-            aria-labelledby="sobre-privacidade"
-            sx={{ p: 2, borderColor: "primary.main" }}
-          >
-            <Stack spacing={1.5}>
-              <Box sx={TITULO_SECAO}>
-                <Simbolo nome="shield" sx={{ color: "primary.main" }} />
-                <Typography
-                  id="sobre-privacidade"
-                  component="h3"
-                  variant="subtitle1"
-                  sx={{ fontWeight: 600 }}
-                >
-                  Privacidade e LGPD
-                </Typography>
-              </Box>
-              <Typography variant="body2">
-                Dados de alunos restritos à equipe da escola, com tratamento conforme a LGPD.
-              </Typography>
-              <Stack
-                component="ul"
-                spacing={1}
-                sx={{ listStyle: "none", m: 0, p: 0, color: "text.secondary" }}
-              >
-                {SALVAGUARDAS.map((texto) => (
-                  <Stack component="li" key={texto} direction="row" spacing={1}>
-                    <Simbolo
-                      nome="check"
-                      tamanho={18}
-                      sx={{ color: "primary.main", flexShrink: 0, mt: 0.25 }}
-                    />
-                    <Typography variant="body2" component="span">
-                      {texto}
-                    </Typography>
-                  </Stack>
-                ))}
-              </Stack>
-              <Typography variant="caption" color="text.secondary">
-                Solicitações de dados: gestão da escola.
-              </Typography>
-              <Link href={ROTA_PRIVACIDADE} variant="body2" underline="none" sx={ACAO}>
-                Como os dados são tratados
-              </Link>
-            </Stack>
-          </Paper>
+      <Secao icone="code" titulo="Projeto">
+        Código aberto mantido pela equipe da escola.
+        <Atalho href={REPOSITORIO}>Repositório no GitHub</Atalho>
+        <Box sx={{ color: cor.naSuperficieVariante }}>Desenvolvedores</Box>
+        <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: espaco.xl }}>
+          {DESENVOLVEDORES.map(({ nome, url }) => (
+            <Atalho key={url} href={url}>
+              {nome}
+            </Atalho>
+          ))}
+        </Box>
+      </Secao>
 
-          <Paper
-            component="section"
-            variant="outlined"
-            aria-labelledby="sobre-projeto"
-            sx={{ p: 2 }}
-          >
-            <Stack spacing={1.5}>
-              <Box sx={TITULO_SECAO}>
-                <Simbolo nome="code" sx={{ color: "primary.main" }} />
-                <Typography
-                  id="sobre-projeto"
-                  component="h3"
-                  variant="subtitle1"
-                  sx={{ fontWeight: 600 }}
-                >
-                  Projeto
-                </Typography>
-              </Box>
-              <Typography variant="body2" color="text.secondary">
-                Código aberto mantido pela equipe da escola.
-              </Typography>
-              <Link
-                href={REPOSITORIO}
-                target="_blank"
-                rel="noopener noreferrer"
-                variant="body2"
-                underline="none"
-                sx={ACAO}
-              >
-                Repositório no GitHub
-                <Simbolo nome="open_in_new" tamanho={18} />
-              </Link>
-              <Box>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
-                  Desenvolvedores
-                </Typography>
-                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", mt: 1 }}>
-                  {DESENVOLVEDORES.map(({ nome, url }) => (
-                    <Link
-                      key={url}
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      variant="body2"
-                      underline="none"
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 0.5,
-                        minHeight: 48,
-                        px: 1.5,
-                        border: 1,
-                        borderColor: "divider",
-                        borderRadius: 999,
-                        color: "text.primary",
-                        "&:hover": { borderColor: "primary.main" },
-                      }}
-                    >
-                      {nome}
-                      <Simbolo nome="open_in_new" tamanho={18} sx={{ color: "text.secondary" }} />
-                    </Link>
-                  ))}
-                </Stack>
-              </Box>
-            </Stack>
-          </Paper>
+      <Secao icone="gavel" titulo="Licença">
+        MIT, com o texto completo no repositório.
+        <Atalho href={`${REPOSITORIO}/blob/main/LICENSE`}>Ler a licença</Atalho>
+      </Secao>
 
-          <Paper
-            component="section"
-            variant="outlined"
-            aria-labelledby="sobre-licenca"
-            sx={{ p: 2 }}
-          >
-            <Stack spacing={1.5}>
-              <Box sx={TITULO_SECAO}>
-                <Simbolo nome="gavel" sx={{ color: "primary.main" }} />
-                <Typography
-                  id="sobre-licenca"
-                  component="h3"
-                  variant="subtitle1"
-                  sx={{ fontWeight: 600 }}
-                >
-                  Licença
-                </Typography>
-              </Box>
-              <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                <Box
-                  component="span"
-                  sx={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    minHeight: 24,
-                    px: 1,
-                    border: 1,
-                    borderColor: "divider",
-                    borderRadius: 999,
-                    backgroundColor: "action.hover",
-                    typography: "caption",
-                    fontWeight: 600,
-                  }}
-                >
-                  MIT
-                </Box>
-                <Typography variant="body2" color="text.secondary">
-                  Texto completo no repositório.
-                </Typography>
-              </Stack>
-              <Link
-                href={`${REPOSITORIO}/blob/main/LICENSE`}
-                target="_blank"
-                rel="noopener noreferrer"
-                variant="body2"
-                underline="none"
-                sx={ACAO}
-              >
-                Ler a licença
-                <Simbolo nome="open_in_new" tamanho={18} />
-              </Link>
-            </Stack>
-          </Paper>
-
-          <Divider />
-          <Stack
-            direction="row"
-            useFlexGap
-            sx={{
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 1,
-            }}
-          >
-            <Typography variant="caption" color="text.secondary">
-              Versão {pacote.version}
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              Código aberto
-            </Typography>
-          </Stack>
-        </Stack>
-      </DialogContent>
-    </SuperficieModal>
+      <Box component="p" sx={{ m: 0, ...tipo.corpoPequeno, color: cor.naSuperficieVariante }}>
+        Versão {pacote.version}
+      </Box>
+    </Dialogo>
   );
 }

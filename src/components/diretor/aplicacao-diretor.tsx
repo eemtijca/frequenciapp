@@ -14,7 +14,7 @@ import { primeiroNome, rotuloDePapel, type Identidade } from "@/domain/usuarios"
 import type { ContextoDiretor } from "@/domain/estatisticas-diretor";
 import { LayoutConteudo } from "@/components/layout/layout-conteudo";
 import { LayoutPagina } from "@/components/layout/layout-pagina";
-import { medirCabecalhoParaAvisos } from "@/components/layout/cabecalho";
+import { medirCabecalhoParaAvisos } from "@/components/layout/barra-topo";
 import { estiloZoomDaTela, useZoomDaTela } from "@/components/layout/preferencia-zoom";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { AtualizadoEm } from "@/components/ui/mui/atualizado-em";
@@ -28,7 +28,6 @@ import RegistroPwa from "@/components/pwa/registro-pwa";
 import VistaMinhasTurmas from "@/components/diretor/vista-minhas-turmas";
 import VistaProvas from "@/components/provas/vista-provas";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
@@ -39,8 +38,6 @@ interface Props {
   /** A mesma chave da navegação da equipe. Sem ela, a tela fica só nas turmas. */
   mostrarProvas?: boolean;
 }
-
-const ALVO_ACAO = { width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque } as const;
 
 export default function AplicacaoDiretor({
   usuario,
@@ -104,7 +101,7 @@ export default function AplicacaoDiretor({
           <BotaoAtualizar
             variante="texto"
             onAtualizar={() => setAtualizacao((valor) => valor + 1)}
-            sx={{ ...ALVO_ACAO, mr: { sm: 0.5 } }}
+            sx={{ mr: { sm: 0.5 } }}
           />
           <Stack
             direction="row"
@@ -119,14 +116,13 @@ export default function AplicacaoDiretor({
               maxWidth: "100%",
             }}
           >
-            <SeletorAparencia sx={ALVO_ACAO} />
+            <SeletorAparencia />
             {!contexto.trocaObrigatoria ? (
               <BotaoIcone
                 rotulo="Configurar notificações"
                 icone={<Simbolo nome="notifications" />}
                 variante="texto"
                 onClick={() => setNotificacoesAbertas(true)}
-                sx={ALVO_ACAO}
               />
             ) : null}
             <BotaoIcone
@@ -134,14 +130,12 @@ export default function AplicacaoDiretor({
               icone={<Simbolo nome="info" />}
               variante="texto"
               onClick={() => setSobreAberto(true)}
-              sx={ALVO_ACAO}
             />
             <BotaoIcone
               rotulo="Trocar minha palavra-chave"
               icone={<Simbolo nome="key" />}
               variante="texto"
               onClick={() => setTrocaAberta(true)}
-              sx={ALVO_ACAO}
             />
             <BotaoIcone
               rotulo="Sair da conta"
@@ -149,7 +143,6 @@ export default function AplicacaoDiretor({
               variante="texto"
               carregando={saindo}
               onClick={() => void sair()}
-              sx={ALVO_ACAO}
             />
             {saindo ? <TextoDeCarregamento anunciar>Saindo...</TextoDeCarregamento> : null}
           </Stack>
@@ -169,20 +162,10 @@ export default function AplicacaoDiretor({
               <Stack spacing={2}>
                 {mostrarProvas ? (
                   <Stack role="group" aria-label="Painel do diretor" direction="row" spacing={1}>
-                    <Botao
-                      variante={painel === "turmas" ? "principal" : "contorno"}
-                      aria-pressed={painel === "turmas"}
-                      onClick={() => setPainel("turmas")}
-                      sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-                    >
+                    <Botao aria-pressed={painel === "turmas"} onClick={() => setPainel("turmas")}>
                       Turmas
                     </Botao>
-                    <Botao
-                      variante={painel === "provas" ? "principal" : "contorno"}
-                      aria-pressed={painel === "provas"}
-                      onClick={() => setPainel("provas")}
-                      sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-                    >
+                    <Botao aria-pressed={painel === "provas"} onClick={() => setPainel("provas")}>
                       Provas
                     </Botao>
                   </Stack>
@@ -198,7 +181,6 @@ export default function AplicacaoDiretor({
                     alunos={[]}
                     turmas={[]}
                     diaCorrente={diaCorrente}
-                    fuso={fuso}
                     modo="acompanhar"
                   />
                 )}

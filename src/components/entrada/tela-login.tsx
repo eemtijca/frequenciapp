@@ -490,12 +490,11 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
             <Botao
               type="submit"
               variante="principal"
-              tamanho="grande"
               carregando={enviando}
+              iconeFim={<Simbolo nome="arrow_forward" />}
               larguraTotal
-              sx={{ minHeight: { xs: 44, lg: 42 }, height: { xs: 44, lg: 42 } }}
             >
-              Entrar no sistema <Simbolo nome="arrow_forward" tamanho={18} />
+              Entrar no sistema
             </Botao>
           </Box>
           <Box

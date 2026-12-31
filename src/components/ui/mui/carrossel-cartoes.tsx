@@ -7,6 +7,7 @@ import type { SxProps, Theme } from "@mui/material/styles";
 import { AquecimentoGraficos } from "@/components/graficos/aquecimento-graficos";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { somenteLeitor } from "@/theme/sistema";
 
 export interface ItemCarrossel {
   id: string;
@@ -158,7 +159,7 @@ export function CarrosselCartoes({
           minWidth: 0,
           overflowX: "hidden",
           "&:focus-visible": {
-            outline: `${TOKENS_LAYOUT.campo.foco}px solid ${theme.vars.palette.primary.main}`,
+            outline: `${TOKENS_LAYOUT.controle.foco}px solid ${theme.vars.palette.primary.main}`,
             outlineOffset: 2,
           },
         }),
@@ -222,17 +223,7 @@ export function CarrosselCartoes({
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        sx={{
-          position: "absolute",
-          width: "1px",
-          height: "1px",
-          padding: 0,
-          margin: "-1px",
-          overflow: "hidden",
-          clip: "rect(0 0 0 0)",
-          whiteSpace: "nowrap",
-          border: 0,
-        }}
+        sx={somenteLeitor}
       >
         {indice + 1} de {itens.length} · {ativo.rotulo}
       </Box>

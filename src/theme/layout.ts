@@ -1,8 +1,8 @@
 // Tokens de layout do sistema de design: breakpoints, larguras, barras,
-// trilho, barra inferior, tabelas, diálogos, cartões, campos, botões, ícones e listas.
+// menu lateral, barra inferior, tabelas, diálogos, cartões, controles, ícones e listas.
 /**
  * Faixas da interface: celular abaixo de 640, tablet a partir de 640 e 768,
- * trilho lateral e colunas a partir de 1024 e conteúdo amplo a partir de 1280.
+ * menu lateral e colunas a partir de 1024 e conteúdo amplo a partir de 1280.
  */
 export const BREAKPOINTS = {
   xs: 0,
@@ -43,7 +43,7 @@ export const TOKENS_LAYOUT = {
   },
   dialogo: {
     larguraMaxima: 560,
-    padding: 24,
+    padding: 20,
     raio: 24,
   },
   cartao: {
@@ -52,16 +52,15 @@ export const TOKENS_LAYOUT = {
     paddingCelular: 16,
     raio: 16,
   },
-  campo: {
-    medio: 40,
+  /** Botões, campos e seletores (ADR-113): duas alturas, um raio e um anel de foco. */
+  controle: {
+    medio: 44,
     pequeno: 36,
-    raio: 8,
+    /** Pílula em uma linha e caixa arredondada nos campos de várias linhas. */
+    raio: 24,
+    /** Da borda até o texto do campo, igual em seletor, busca, data e texto. */
+    recuo: 20,
     foco: 2,
-  },
-  botao: {
-    pequeno: 36,
-    medio: 40,
-    grande: 44,
   },
   icone: 18,
   alvoToque: 48,
@@ -81,7 +80,8 @@ export const ESPACO_COMPOSICAO = {
 } as const;
 
 export const RAIOS = {
-  controle: TOKENS_LAYOUT.campo.raio,
+  /** Menus, avisos internos, esqueletos e outras caixas que não são controles. */
+  caixa: 8,
   dialogo: TOKENS_LAYOUT.dialogo.raio,
   pilula: 9999,
 } as const;

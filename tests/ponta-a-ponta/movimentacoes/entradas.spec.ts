@@ -1,7 +1,8 @@
 // Entradas atrasadas na interface, persistência e prévia com Sheets API falsa.
-import { test, expect, type Page } from "@playwright/test";
-import { rotuloMes } from "@/domain/frequencia";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { diasDoMes, rotuloData, rotuloMes } from "@/domain/frequencia";
 import { criarMassaE2E, criarLiberadoresE2E, limparMassaE2E } from "../helpers/banco";
+import { diaCorrente } from "../helpers/dia";
 import { periodoHistoricoDistinto } from "./periodo-envio-entradas";
 import {
   abrirAbaMovimentacao,
@@ -25,9 +26,17 @@ const diaFixtureEntradas = "2026-06-15";
 async function escolherDiaDeTeste(page: Page) {
   // Junho de 2026 é a massa fixa; o calendário pode abrir em qualquer mês.
   await escolherDataNoPeriodo(page, "Data da entrada", diaFixtureEntradas);
-  await expect(page.locator("#entrada-dia")).toContainText(
-    diaFixtureEntradas.split("-").reverse().join("/"),
+  await expect(page.locator("#entrada-dia")).toHaveAttribute(
+    "aria-label",
+    new RegExp(rotuloData(diaFixtureEntradas)),
   );
+}
+
+/** Data completa do campo, que na tela mostra só o dia curto. */
+async function dataDoCampo(campo: Locator): Promise<string> {
+  const data = (await campo.getAttribute("aria-label"))?.match(/\d{2}\/\d{2}\/\d{4}/)?.[0];
+  if (!data) throw new Error("O campo não informa a data completa.");
+  return data;
 }
 
 /** Simula a planilha de saídas indisponível para isolar a prévia das entradas. */
@@ -77,12 +86,9 @@ test("data brasileira e navegação diária seguem a saída mesmo com navegador 
   await page.goto("/");
   await aguardarHidratacao(page);
   await trocarVisao(page, "Saídas e Entradas", "saidas");
-  const dataSaida = (await page.locator("#dia-saidas").textContent())?.match(
-    /\d{2}\/\d{2}\/\d{4}/,
-  )?.[0];
+  const dataSaida = await dataDoCampo(page.locator("#dia-saidas"));
   await abrirAbaMovimentacao(page, "Entradas");
-  expect(dataSaida).toBeTruthy();
-  await expect(page.locator("#entrada-dia")).toContainText(dataSaida ?? "");
+  expect(await dataDoCampo(page.locator("#entrada-dia"))).toBe(dataSaida);
   await expect(page.locator('input[type="date"]')).toHaveCount(0);
   const painel = page.locator('[data-pager="principal"] > section:not([hidden])');
   const seguinte = painel.getByRole("button", { name: "Dia seguinte", exact: true });
@@ -99,7 +105,6 @@ test("data brasileira e navegação diária seguem a saída mesmo com navegador 
     await anterior.click();
   }
   await expect(page.locator("#entrada-dia")).toHaveAttribute("aria-label", rotuloInicial ?? "");
-  await expect(page.locator("#entrada-dia")).toContainText(dataSaida ?? "");
   await expect(page.getByLabel("Momento da entrada", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Responsável pelo registro", { exact: true })).toBeVisible();
 });
@@ -293,12 +298,8 @@ test("revê o envio em confirmação própria", async ({ page }) => {
   await aguardarHidratacao(page);
   await trocarVisao(page, "Saídas e Entradas", "saidas");
   const seletorSaidas = page.locator("#dia-saidas");
-  await expect(seletorSaidas).toHaveAttribute("aria-label", /^Data da saída: \d{2}\/\d{2}\/\d{4}/);
-  const dataExibida = (await seletorSaidas.getAttribute("aria-label"))?.match(
-    /\d{2}\/\d{2}\/\d{4}/,
-  )?.[0];
-  if (!dataExibida) throw new Error("Data de Saídas não está disponível na interface.");
-  const referencia = dataExibida.split("/").reverse().join("-");
+  await expect(seletorSaidas).toHaveAttribute("aria-label", /^Data da saída: /);
+  const referencia = (await dataDoCampo(seletorSaidas)).split("/").reverse().join("-");
   const periodo = periodoHistoricoDistinto(referencia, diaFixtureEntradas.slice(0, 7));
   esperado.periodo = periodo;
   expect(periodo.de.slice(0, 7)).not.toBe(diaFixtureEntradas.slice(0, 7));
@@ -325,15 +326,25 @@ test("revê o envio em confirmação própria", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Organizar apresentação/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Enviar saídas e entradas para a planilha" }).click();
   const dialogo = page.getByRole("dialog", { name: /Enviar saídas e entradas/ });
-  await expect(
-    dialogo.getByRole("button", { name: /Mês do envio das saídas e entradas/ }),
-  ).toHaveAttribute(
-    "aria-label",
-    `Mês do envio das saídas e entradas: ${rotuloMes(periodo.de.slice(0, 7))}, Este mês`,
+  const rotuloDoMes = "Mês do envio das saídas e entradas";
+  const campoDoMes = dialogo.getByRole("button", { name: new RegExp(`^${rotuloDoMes}:`) });
+  await expect(campoDoMes).toHaveAccessibleName(
+    `${rotuloDoMes}: ${rotuloMes(periodo.de.slice(0, 7))}`,
   );
   await expect(dialogo.getByText("Aba Entradas", { exact: true })).toBeVisible();
   await expect(dialogo).toContainText("1 linha nova");
-  expect(simulou).toBeGreaterThan(0);
+  // O mês da aba Saídas é só a sugestão: a janela também envia o mês atual.
+  const diasDoMesAtual = diasDoMes(diaCorrente().slice(0, 7));
+  esperado.periodo = { de: diasDoMesAtual[0] ?? "", ate: diasDoMesAtual.at(-1) ?? "" };
+  simulou = 0;
+  await campoDoMes.click();
+  await page
+    .getByRole("dialog", { name: rotuloDoMes, exact: true })
+    .getByRole("button", { name: "Este mês", exact: true })
+    .click();
+  await expect(campoDoMes).toHaveAccessibleName(/, este mês$/);
+  await expect(dialogo).toContainText("1 linha nova");
+  expect(simulou).toBe(1);
   expect(enviou).toBe(0);
   await dialogo.getByRole("button", { name: "Enviar", exact: true }).click();
   await expect(page.getByText("Entradas: 1 linha criada.", { exact: true })).toBeVisible();

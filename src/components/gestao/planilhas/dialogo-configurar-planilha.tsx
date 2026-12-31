@@ -6,7 +6,6 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { DiagnosticoPlanilha } from "@/domain/planilha-diagnostico";
-import { rotuloMes } from "@/domain/frequencia";
 import { ErroApi, pedir } from "@/lib/api-cliente";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
@@ -91,7 +90,7 @@ export function DialogoConfigurarPlanilha({
         onFechar={fechar}
         titulo="Configuração assistida"
         descricao="Confira o destino e as turmas antes de sincronizar."
-        tamanho="grande"
+        telaCheiaNoCelular
       >
         <Stack spacing={2}>
           <SeletorPeriodo
@@ -100,7 +99,6 @@ export function DialogoConfigurarPlanilha({
             valor={mes}
             max={mesMaximo}
             rotuloAcessivel="Mês da conferência"
-            rotulo={rotuloMes(mes)}
             onValor={(valor) => {
               ++versao.current;
               setDiagnostico(null);
@@ -132,6 +130,7 @@ export function DialogoConfigurarPlanilha({
               <Stack
                 direction="row"
                 spacing={1}
+                useFlexGap
                 sx={{ flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}
               >
                 <Typography variant="subtitle2">1. Arquivo e conexão</Typography>
@@ -157,6 +156,7 @@ export function DialogoConfigurarPlanilha({
               <Stack
                 direction="row"
                 spacing={1}
+                useFlexGap
                 sx={{ flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}
               >
                 <Typography variant="subtitle2">2. Turmas e mês</Typography>
@@ -241,6 +241,7 @@ export function DialogoConfigurarPlanilha({
               <Stack
                 direction="row"
                 spacing={1}
+                useFlexGap
                 sx={{ flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}
               >
                 <Typography variant="subtitle2">3. Sincronização</Typography>

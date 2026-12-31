@@ -9,22 +9,11 @@ import { renderMultiSectionDigitalClockTimeView } from "@mui/x-date-pickers/time
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { useCampo } from "./campo";
 import { BOTAO_ABRIR_SELETOR, DialogoSeletor } from "./dialogo-seletor";
+import { somenteLeitor } from "@/theme/sistema";
 
 const FORMATO_HORARIO = "HH:mm";
 const EXPRESSAO_HORARIO = /^(?<hora>[01]\d|2[0-3]):(?<minuto>[0-5]\d)$/;
 const REFERENCIA = dayjs().hour(12).minute(0).second(0).millisecond(0);
-const ROTULO_INVISIVEL = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
-
 export function paraHorario(valor: string): Dayjs | null {
   const resultado = EXPRESSAO_HORARIO.exec(valor);
   const hora = Number(resultado?.groups?.hora);
@@ -118,22 +107,10 @@ export function SeletorHorario({
           slotProps: {
             htmlInput: { "aria-describedby": campo?.descritoPor },
             input: { notched: false },
-            inputLabel: { sx: ROTULO_INVISIVEL },
-          },
-          // Fio, fundo e anel de foco vêm do tema, iguais aos do OutlinedInput.
-          sx: {
-            width: "100%",
-            "& .MuiPickersOutlinedInput-root": {
-              minHeight: TOKENS_LAYOUT.campo.medio,
-              // Como os demais campos, a caixa inteira vira alvo de 48 dp em telas de toque.
-              "@media (pointer: coarse)": { minHeight: TOKENS_LAYOUT.alvoToque },
-            },
+            inputLabel: { sx: somenteLeitor },
           },
         },
         openPickerButton: { sx: BOTAO_ABRIR_SELETOR },
-        actionBar: {
-          sx: { "& .MuiButton-root": { minHeight: TOKENS_LAYOUT.alvoToque } },
-        },
         digitalClockItem: {
           sx: { minHeight: TOKENS_LAYOUT.alvoToque },
         },

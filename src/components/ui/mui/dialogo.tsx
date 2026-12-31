@@ -1,129 +1,153 @@
 "use client";
 
-// Diálogo modal com título, descrição, alerta, ações, foco contido e retorno de foco.
+// Janela do sistema (ADR-113): título com frase de apoio, conteúdo rolável e ações que dividem
+// a largura do rodapé, com foco contido e devolvido a quem abriu.
 import { useId, type ReactNode } from "react";
 import Box from "@mui/material/Box";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
-import IconButton from "@mui/material/IconButton";
-import { useTheme, type Theme } from "@mui/material/styles";
-import useMediaQuery from "@mui/material/useMediaQuery";
 import { TOKENS_LAYOUT } from "@/theme/layout";
-import { SuperficieModal } from "./superficie-modal";
+import { cor, espaco, tipo } from "@/theme/sistema";
+import { BotaoIcone } from "./botao";
 import { Simbolo } from "./simbolo";
+import { SuperficieModal } from "./superficie-modal";
 
-export type TamanhoDialogo = "pequeno" | "medio" | "grande";
+const RECUO = `${TOKENS_LAYOUT.dialogo.padding}px`;
 
-/** Deslocamento que centraliza o alvo de 48 px do Fechar na primeira linha do título. */
-export function deslocamentoFechar(tema: Theme): string {
-  const { lineHeight, fontSize } = tema.typography.h6;
-  return `calc(${lineHeight} * ${fontSize} / 2 - ${TOKENS_LAYOUT.alvoToque / 2}px)`;
-}
-
-interface DialogoProps {
+export interface DialogoProps {
   aberto: boolean;
+  /** Pedido de fechar pelo botão, por Escape ou por um toque fora da janela. */
   onFechar: () => void;
+  /** Chamado depois da saída, quando a janela já deixou a tela. */
+  onFechado?: (porPonteiro: boolean) => void;
   titulo: string;
-  quebrarTitulo?: boolean;
-  descricao?: ReactNode;
-  children: ReactNode;
+  /** Frase de apoio, logo abaixo do título. */
+  descricao?: string;
+  children?: ReactNode;
+  /** Botões do rodapé: os que não cabem lado a lado descem para a linha seguinte. */
   acoes?: ReactNode;
-  alerta?: ReactNode;
-  /** O tamanho grande abre em tela cheia no celular, para formulários longos. */
-  tamanho?: TamanhoDialogo;
-  /** Força tela cheia no celular independentemente do tamanho. */
+  /** Formulários longos ocupam a tela inteira no celular. */
   telaCheiaNoCelular?: boolean;
-  /** Confirmações destrutivas usam alertdialog; formulários usam dialog. */
+  /** Confirmações usam alertdialog; formulários usam dialog. */
   papel?: "dialog" | "alertdialog";
-  /** Bloqueia o fechar enquanto uma gravação está em andamento. */
-  fecharDesabilitado?: boolean;
+  /** Com uma operação em andamento, a janela não fecha. */
+  ocupado?: boolean;
+  /** Sem o botão Fechar, a saída fica por conta das ações do rodapé. */
+  semFechar?: boolean;
+  fecharNoVeu?: boolean;
+  devolverFoco?: boolean;
 }
 
 export function Dialogo({
-  aberto,
-  onFechar,
   titulo,
-  quebrarTitulo = false,
   descricao,
   children,
   acoes,
-  alerta,
-  tamanho = "medio",
-  telaCheiaNoCelular,
   papel = "dialog",
-  fecharDesabilitado = false,
+  semFechar = false,
+  onFechar,
+  ocupado = false,
+  ...superficie
 }: DialogoProps) {
-  const tituloId = useId();
-  const descricaoId = useId();
-  const tema = useTheme();
-  const telaPequena = useMediaQuery(tema.breakpoints.down("sm"));
-  const telaCheia = telaPequena && (telaCheiaNoCelular ?? tamanho === "grande");
-  const padding = `${TOKENS_LAYOUT.dialogo.padding}px`;
+  const id = useId();
+  const tituloId = `${id}-titulo`;
+  const descricaoId = `${id}-descricao`;
+  const conteudoId = `${id}-conteudo`;
+  const alerta = papel === "alertdialog";
+  function fechar() {
+    if (!ocupado) onFechar();
+  }
 
   return (
     <SuperficieModal
-      aberto={aberto}
-      onFechar={() => {
-        if (!fecharDesabilitado) onFechar();
-      }}
-      formato={telaCheia ? "tela-cheia" : "central"}
-      alerta={papel === "alertdialog"}
-      ocupado={fecharDesabilitado}
+      {...superficie}
+      onFechar={fechar}
+      alerta={alerta}
+      ocupado={ocupado}
       rotuloId={tituloId}
-      descricaoId={descricao ? descricaoId : undefined}
+      // O leitor de tela anuncia o que a confirmação lista, sem depender de navegar até lá.
+      descricaoId={
+        [descricao && descricaoId, alerta && children && conteudoId].filter(Boolean).join(" ") ||
+        undefined
+      }
       focoInicial={(dialogo) =>
         dialogo.querySelector<HTMLElement>(
-          "[data-autofocus] input:not(:disabled), input[data-autofocus]:not(:disabled), button[data-autofocus]",
+          "[data-autofocus]:is(input, button):not(:disabled), [data-autofocus] input:not(:disabled)",
         )
       }
     >
-      <Box sx={{ position: "relative" }}>
-        <DialogTitle
-          id={tituloId}
-          sx={{
-            padding,
-            paddingBottom: 0,
-            paddingRight: `calc(${padding} + ${TOKENS_LAYOUT.alvoToque}px)`,
-            ...(quebrarTitulo && { overflowWrap: "anywhere" }),
-          }}
-        >
-          {titulo}
-        </DialogTitle>
-        <IconButton
-          aria-label="Fechar"
-          disabled={fecharDesabilitado}
-          onClick={onFechar}
-          sx={(tema) => ({
-            position: "absolute",
-            top: `calc(${padding} + ${deslocamentoFechar(tema)})`,
-            // O ícone de 24 px fica alinhado à margem do conteúdo, com o alvo sobrando para fora.
-            right: `calc(${padding} - 12px)`,
-            minWidth: TOKENS_LAYOUT.alvoToque,
-            minHeight: TOKENS_LAYOUT.alvoToque,
-          })}
-        >
-          <Simbolo nome="close" />
-        </IconButton>
-      </Box>
-      <DialogContent
+      <Box
         sx={{
           display: "flex",
-          flexDirection: "column",
-          gap: 2,
-          padding,
+          flexShrink: 0,
+          gap: espaco.md,
+          p: `${espaco.lg} ${semFechar ? RECUO : espaco.lg} ${espaco.sm} ${RECUO}`,
         }}
       >
-        {alerta}
-        {descricao ? (
-          <DialogContentText id={descricaoId} component="div">
-            {descricao}
-          </DialogContentText>
-        ) : null}
-        {children}
-      </DialogContent>
-      {acoes ? <DialogActions sx={{ padding, paddingTop: 0 }}>{acoes}</DialogActions> : null}
+        <Box
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            display: "grid",
+            alignContent: "center",
+            gap: "2px",
+            overflowWrap: "anywhere",
+          }}
+        >
+          <Box component="h2" id={tituloId} sx={{ m: 0, ...tipo.mancheteMedia }}>
+            {titulo}
+          </Box>
+          {descricao && (
+            <Box
+              component="p"
+              id={descricaoId}
+              sx={{ m: 0, ...tipo.corpoMedio, color: cor.naSuperficieVariante }}
+            >
+              {descricao}
+            </Box>
+          )}
+        </Box>
+        {!semFechar && (
+          <BotaoIcone
+            rotulo="Fechar"
+            variante="suave"
+            icone={<Simbolo nome="close" />}
+            disabled={ocupado}
+            onClick={fechar}
+          />
+        )}
+      </Box>
+      {children && (
+        <Box
+          id={conteudoId}
+          sx={{
+            display: "flex",
+            flexDirection: "column",
+            flex: "1 1 auto",
+            gap: espaco.md,
+            minHeight: 0,
+            // O respiro do topo guarda o anel de foco do primeiro campo.
+            p: `${espaco.xs} ${RECUO} ${acoes ? espaco.sm : RECUO}`,
+            overflowY: "auto",
+            overscrollBehavior: "contain",
+            "& > *": { flexShrink: 0 },
+          }}
+        >
+          {children}
+        </Box>
+      )}
+      {acoes && (
+        <Box
+          sx={{
+            display: "flex",
+            flexShrink: 0,
+            flexWrap: "wrap",
+            gap: "10px",
+            p: `${espaco.md} ${RECUO} ${RECUO}`,
+            "&& > *": { flex: "1 1 0", px: espaco.md, whiteSpace: "nowrap" },
+          }}
+        >
+          {acoes}
+        </Box>
+      )}
     </SuperficieModal>
   );
 }

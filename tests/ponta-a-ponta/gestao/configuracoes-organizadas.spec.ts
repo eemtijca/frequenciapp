@@ -1,11 +1,13 @@
 // Navegação das configurações no celular, preservando o rascunho e a revisão antes de gravar.
 import {
   abrirConfiguracoesDaGestao,
+  acaoSalvarConfiguracoes,
   exporConfiguracoes,
   menuMovel,
   selecionarCategoriaConfiguracoes,
 } from "../../helpers/categorias-configuracoes";
 import { expect, test, type Page } from "@playwright/test";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 import { descartarConfiguracoes, selecionarAcaoConfiguracoes } from "../helpers/configuracoes";
 
@@ -33,24 +35,11 @@ test("troca tarefas por toque e teclado sem perder o cadastro pendente ou gravar
     return rota.fulfill({ status: 500, json: { error: "E2E Gravação inesperada." } });
   });
   await abrir(page);
-  const cabecalho = page.getByRole("banner");
-  const salvarCabecalho = cabecalho.getByRole("button", { name: "Salvar", exact: true });
-  await expect(salvarCabecalho).toBeDisabled();
-  const alvoSalvar = await salvarCabecalho.boundingBox();
-  expect(alvoSalvar?.height ?? 0).toBeGreaterThanOrEqual(44);
-  expect(alvoSalvar?.width ?? 0).toBeGreaterThanOrEqual(44);
-  const areaToque = await salvarCabecalho.evaluate((botao) => {
-    const alvo = getComputedStyle(botao, "::after");
-    return {
-      largura: Number.parseFloat(alvo.width) || 0,
-      altura: Number.parseFloat(alvo.height) || 0,
-    };
-  });
-  expect(areaToque.largura).toBeGreaterThanOrEqual(48);
-  expect(areaToque.altura).toBeGreaterThanOrEqual(48);
-  const tituloCabecalho = cabecalho.getByRole("paragraph").filter({ hasText: /^Configurações$/ });
-  await expect(tituloCabecalho).toBeVisible();
-  expect(await tituloCabecalho.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
+  const salvar = acaoSalvarConfiguracoes(page);
+  await expect(salvar).toHaveCount(0);
+  const titulo = page.getByRole("banner").getByText("Configurações", { exact: true });
+  await expect(titulo).toBeVisible();
+  expect(await titulo.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
   await selecionarCategoriaConfiguracoes(page, "Escola", "Cadastros");
   await expect(menuMovel(page)).toBeHidden();
   const justificativas = page.locator('[data-secao="config-justificativas"]');
@@ -63,6 +52,10 @@ test("troca tarefas por toque e teclado sem perder o cadastro pendente ou gravar
   await justificativas.getByLabel("Rótulo", { exact: true }).fill("E2E Cadastro em revisão");
   await justificativas.getByRole("button", { name: "Adicionar ao rascunho", exact: true }).tap();
   await expect(justificativas.getByText("E2E Cadastro em revisão", { exact: true })).toBeVisible();
+  const area = await medirAreaToque(salvar);
+  expect(area.width).toBeGreaterThanOrEqual(48);
+  expect(area.height).toBeGreaterThanOrEqual(48);
+  expect(area.recebeToque).toBe(true);
   await exporConfiguracoes(page);
   const frequencia = menuMovel(page).getByRole("button", {
     name: "Escola: Frequência",
@@ -91,7 +84,7 @@ test("troca tarefas por toque e teclado sem perder o cadastro pendente ou gravar
   expect(importacoes).toBe(0);
   await selecionarAcaoConfiguracoes(page, "Escola", "Cadastros");
   await expect(justificativas.getByText("E2E Cadastro em revisão", { exact: true })).toBeVisible();
-  await page.getByRole("banner").getByRole("button", { name: "Salvar", exact: true }).tap();
+  await salvar.tap();
   const revisao = page.getByRole("alertdialog", { name: "Salvar configurações?", exact: true });
   await expect(revisao).toContainText("Justificativas");
   await revisao.getByRole("button", { name: "Continuar revisando", exact: true }).tap();
@@ -115,7 +108,7 @@ test("as tarefas das categorias cabem no celular e seus painéis ficam acessíve
     for (const acao of acoes) {
       const nav = await exporConfiguracoes(page);
       const botao = nav.getByRole("button", { name: `${categoria}: ${acao}`, exact: true });
-      expect((await botao.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+      expect((await medirAreaToque(botao)).height).toBeGreaterThanOrEqual(48);
       await botao.tap();
       await expect(menuMovel(page)).toBeHidden();
       // Como na referência, Escola · Geral abre com o título "Recursos da escola".

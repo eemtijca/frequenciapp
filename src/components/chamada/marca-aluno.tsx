@@ -32,7 +32,8 @@ export function EtiquetaMarca({ marca }: { marca: Marca }) {
         py: "3px",
         borderRadius: raio.sm,
         textAlign: "center",
-        ...tipo.rotuloGrande,
+        ...tipo.rotuloMedio,
+        fontWeight: 600,
         ...coresDaMarca(tema, marca),
         "@media (forced-colors: active)": { border: "1px solid CanvasText" },
       })}

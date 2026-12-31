@@ -6,7 +6,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
-import CircularProgress from "@mui/material/CircularProgress";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Stack from "@mui/material/Stack";
 import TableBody from "@mui/material/TableBody";
@@ -25,7 +24,7 @@ import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { Selo, type TomSelo } from "@/components/ui/mui/selo";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
-import { normalizar, rotuloData, rotuloDiaSemana, type Turma } from "@/domain/frequencia";
+import { normalizar, rotuloData, type Turma } from "@/domain/frequencia";
 import {
   ROTULOS_ESTADO_CREDENCIAL,
   problemaDeIdentificador,
@@ -37,7 +36,7 @@ import { estadoDeErro } from "@/lib/estado-http";
 import { useAcaoUnica, useAcoesPorChave } from "@/lib/use-acao-unica";
 import { pedir, corpoJson, corpoAlteracao, ErroApi } from "@/lib/api-cliente";
 import { TOKENS_LAYOUT } from "@/theme/layout";
-import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
+import { EsperaDoConteudo } from "@/components/ui/mui/texto-de-carregamento";
 import { TabelaCadastrosAdministrativos } from "./tabela-cadastros-administrativos";
 import { Simbolo } from "../../ui/mui/simbolo";
 
@@ -291,19 +290,7 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
       </Stack>
 
       {carregando && diretores === null ? (
-        <Stack
-          direction="row"
-          spacing={1}
-          sx={{
-            alignItems: "center",
-            justifyContent: "center",
-            minHeight: 128,
-            color: "text.secondary",
-          }}
-        >
-          <CircularProgress size={20} aria-hidden="true" />
-          <TextoDeCarregamento>Carregando diretores...</TextoDeCarregamento>
-        </Stack>
+        <EsperaDoConteudo texto="Carregando diretores..." />
       ) : (diretores ?? []).length === 0 ? (
         <EstadoVazio
           icone={<Simbolo nome="person_add" />}
@@ -363,11 +350,6 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
                             <Selo
                               rotulo={ROTULOS_ESTADO_CREDENCIAL[diretor.estado]}
                               tom={VARIANTE_ESTADO[diretor.estado]}
-                              sx={{
-                                height: "auto",
-                                minHeight: 24,
-                                "& .MuiChip-label": { whiteSpace: "normal" },
-                              }}
                             />
                             {!diretor.ativo ? <Selo rotulo="desativado" /> : null}
                           </Stack>
@@ -442,11 +424,10 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
         aberto={dialogoAberto}
         onFechar={() => setDialogoAberto(false)}
         titulo={emEdicao ? `Editar ${emEdicao.nome}` : "Novo diretor de turma"}
-        quebrarTitulo
-        tamanho="grande"
+        telaCheiaNoCelular
         acoes={
           <>
-            <Botao variante="texto" onClick={() => setDialogoAberto(false)}>
+            <Botao variante="suave" onClick={() => setDialogoAberto(false)}>
               Cancelar
             </Botao>
             <Botao
@@ -557,7 +538,6 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
                 max={diaCorrente}
                 rotuloAcessivel="Data de início do acompanhamento"
                 rotulo={rotuloData(formulario.inicio || diaCorrente)}
-                detalhe={rotuloDiaSemana(formulario.inicio || diaCorrente)}
                 onValor={(inicio) => setFormulario((atual) => ({ ...atual, inicio }))}
               />
             </Campo>
@@ -576,10 +556,9 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
       <DialogoConfirmacao
         aberto={emitirAlvo !== null}
         titulo={`Gerar nova palavra-chave para ${emitirAlvo?.nome ?? ""}?`}
-        quebrarTitulo
         descricao="A palavra atual deixa de valer na hora e as sessões abertas caem. A nova aparece uma única vez."
         rotuloConfirmar="Gerar nova"
-        operacaoEmAndamento={emitirAlvo !== null && chaveAtiva === `emitir-${emitirAlvo.id}`}
+        ocupado={emitirAlvo !== null && chaveAtiva === `emitir-${emitirAlvo.id}`}
         onConfirmar={() => {
           const alvo = emitirAlvo;
           setEmitirAlvo(null);
@@ -592,7 +571,6 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
         aberto={palavraEmitida !== null}
         onFechar={() => setPalavraEmitida(null)}
         titulo={`Palavra-chave de ${palavraEmitida?.diretor.nome ?? ""}`}
-        quebrarTitulo
         descricao="Ela aparece só agora. Entregue ao diretor em mãos ou por mensagem direta; no primeiro acesso ele troca por uma palavra própria."
         acoes={
           <>
@@ -658,12 +636,11 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
           if (chaveAtiva !== `revogar-${revogarAlvo?.id}`) setRevogarAlvo(null);
         }}
         titulo={`Revogar a palavra-chave de ${revogarAlvo?.nome ?? ""}?`}
-        quebrarTitulo
         descricao="O acesso cai na hora, em todos os aparelhos. Use em saída da função, suspeita de vazamento ou desligamento. O motivo fica registrado."
         acoes={
           <>
             <Botao
-              variante="texto"
+              variante="suave"
               disabled={chaveAtiva === `revogar-${revogarAlvo?.id}`}
               onClick={() => setRevogarAlvo(null)}
             >

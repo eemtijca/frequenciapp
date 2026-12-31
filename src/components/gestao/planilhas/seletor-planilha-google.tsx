@@ -9,6 +9,7 @@ import Typography from "@mui/material/Typography";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { Acordeao } from "@/components/ui/mui/acordeao";
+import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
 import { Botao } from "@/components/ui/mui/botao";
 import { Simbolo } from "../../ui/mui/simbolo";
 import { escolherPlanilhaGoogle } from "@/lib/seletor-google";
@@ -132,8 +133,8 @@ export function SeletorPlanilhaGoogle({
               display: "inline-flex",
               alignItems: "center",
               gap: 0.5,
-              minHeight: 48,
               flexShrink: 0,
+              ...ESTILO_ALVO_TOQUE,
             }}
           >
             <Simbolo nome="open_in_new" tamanho={18} />
@@ -141,7 +142,7 @@ export function SeletorPlanilhaGoogle({
           </Link>
         ) : null}
       </Stack>
-      <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         {conectado ? (
           <Botao
             type="button"

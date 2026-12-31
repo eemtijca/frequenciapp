@@ -1,6 +1,7 @@
 // Verifica a apresentação e a confirmação das ações da equipe no navegador.
 import { chromium, expect as expectTela, type Browser } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { conferirRegistrosEmpilhados } from "../../apoio/linhas-cadastros";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 
@@ -118,9 +119,10 @@ it("5C: a 320 px a conta longa e suas ações cabem e cancelar não grava", asyn
     ).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     await expectTela(conta.getByRole("button")).toHaveCount(1);
+    const toque = await medirAreaToque(gatilho);
+    expect(toque.width).toBeGreaterThanOrEqual(48);
+    expect(toque.height).toBeGreaterThanOrEqual(48);
     const caixa = await gatilho.boundingBox();
-    expect(caixa?.width).toBeGreaterThanOrEqual(48);
-    expect(caixa?.height).toBeGreaterThanOrEqual(48);
     expect(caixa && caixa.x >= 0 && caixa.x + caixa.width <= 320).toBe(true);
     await gatilho.focus();
     expect(await gatilho.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
@@ -185,9 +187,9 @@ for (const tema of ["light", "dark"] as const) {
       await gatilho.waitFor({ timeout: 90000 });
       await page.mouse.move(0, 0);
       await expectTela(gatilho).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      const caixa = await gatilho.boundingBox();
-      expect(caixa?.width).toBeGreaterThanOrEqual(48);
-      expect(caixa?.height).toBeGreaterThanOrEqual(48);
+      const toque = await medirAreaToque(gatilho);
+      expect(toque.width).toBeGreaterThanOrEqual(48);
+      expect(toque.height).toBeGreaterThanOrEqual(48);
       const principal = page.getByRole("button", { name: "Nova conta" });
       expect(await principal.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
         "rgba(0, 0, 0, 0)",

@@ -40,7 +40,7 @@ import {
   ouvirProvasBimestraisMudaram,
 } from "@/lib/eventos-provas-bimestrais";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
-import { Botao } from "@/components/ui/mui/botao";
+import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 import { Campo, useCampo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
@@ -49,6 +49,7 @@ import { SeletorHorario } from "@/components/ui/mui/seletor-horario";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface Props {
   turmas: Turma[];
@@ -64,26 +65,6 @@ interface GrupoDeProva {
   fim: string;
   provas: ProvaBimestral[];
 }
-
-const TEXTO_INVISIVEL = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
-
-const ESTILO_BOTAO_ICONE = {
-  minWidth: TOKENS_LAYOUT.alvoToque,
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-  padding: 0,
-  "& .MuiButton-startIcon": { margin: 0 },
-} as const;
 
 function agruparPorProva(provas: readonly ProvaBimestral[]): GrupoDeProva[] {
   const grupos = new Map<string, GrupoDeProva>();
@@ -152,21 +133,10 @@ function SeletorDataProva({ id, valor, min, max, disabled, onValor }: SeletorDat
           error: Boolean(campo?.erro),
           slotProps: {
             htmlInput: { "aria-describedby": campo?.descritoPor },
-            ...(campo ? { input: { notched: false }, inputLabel: { sx: TEXTO_INVISIVEL } } : {}),
-          },
-          // Fio, fundo e anel de foco vêm do tema, iguais aos do OutlinedInput.
-          sx: {
-            width: "100%",
-            "& .MuiPickersOutlinedInput-root": {
-              minHeight: TOKENS_LAYOUT.campo.medio,
-              "@media (pointer: coarse)": { minHeight: TOKENS_LAYOUT.alvoToque },
-            },
+            ...(campo ? { input: { notched: false }, inputLabel: { sx: somenteLeitor } } : {}),
           },
         },
         openPickerButton: { sx: BOTAO_ABRIR_SELETOR },
-        actionBar: {
-          sx: { "& .MuiButton-root": { minHeight: TOKENS_LAYOUT.alvoToque } },
-        },
       }}
       sx={{ width: "100%" }}
     />
@@ -445,7 +415,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
           carregando={adicionando}
           disabled={adicionando}
           icone={<Simbolo nome="add" />}
-          sx={{ alignSelf: "flex-start", minHeight: TOKENS_LAYOUT.alvoToque, height: "auto" }}
+          sx={{ alignSelf: "flex-start" }}
         >
           {turmaIds.length > 1
             ? `Adicionar prova para ${contarTurmas(turmaIds.length)}`
@@ -478,9 +448,6 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
               onClick={() => setEncerrando(true)}
               sx={{
                 color: "falta.texto",
-                minHeight: TOKENS_LAYOUT.alvoToque,
-                height: "auto",
-                flexShrink: 0,
               }}
             >
               Encerrar período de provas
@@ -538,13 +505,12 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
                             .join(", ")}
                         </Typography>
                       </Box>
-                      <Botao
+                      <BotaoIcone
                         variante="texto"
-                        type="button"
-                        aria-label={`Remover a prova de ${grupo.disciplina} de ${rotuloDataCurta(grupoDoDia.dia)}`}
+                        rotulo={`Remover a prova de ${grupo.disciplina} de ${rotuloDataCurta(grupoDoDia.dia)}`}
                         icone={<Simbolo nome="delete" />}
                         onClick={() => setRemovendo({ dia: grupoDoDia.dia, grupo })}
-                        sx={{ ...ESTILO_BOTAO_ICONE, color: "falta.texto" }}
+                        sx={{ color: "falta.texto" }}
                       />
                     </ListItem>
                   ))}
@@ -566,7 +532,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
         rotuloConfirmar="Remover prova"
         rotuloCancelar="Cancelar"
         destrutivo
-        operacaoEmAndamento={removendoAgora}
+        ocupado={removendoAgora}
         onCancelar={() => {
           if (!removendoAgora) setRemovendo(null);
         }}
@@ -579,7 +545,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
         rotuloConfirmar="Encerrar período"
         rotuloCancelar="Cancelar"
         destrutivo
-        operacaoEmAndamento={encerrandoAgora}
+        ocupado={encerrandoAgora}
         onCancelar={() => {
           if (!encerrandoAgora) setEncerrando(false);
         }}

@@ -7,14 +7,13 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Fade from "@mui/material/Fade";
 import { useDialogoNativo } from "@/components/ui/mui/dialogo-nativo";
 import Grid from "@mui/material/Grid";
-import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import type { Theme } from "@mui/material/styles";
 import type { Identidade } from "@/domain/usuarios";
 import { MenuConta, type AcaoConta } from "@/components/conta/menu-conta";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
-import { TOKENS_LAYOUT } from "@/theme/layout";
-import { cor, raio, tipo } from "@/theme/sistema";
+import { cor, raio, somenteLeitor, tipo } from "@/theme/sistema";
+import { BotaoIcone } from "@/components/ui/mui/botao";
 import { Logotipo } from "@/components/ui/mui/logotipo";
 import { Simbolo } from "@/components/ui/mui/simbolo";
 import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
@@ -231,15 +230,13 @@ export function FolhaMais({
             <Typography id={tituloId} component="h2" variant="h2" sx={{ flex: 1, minWidth: 0 }}>
               Mais
             </Typography>
-            {/* Atualizar, notificações e tema ficam no cabeçalho do app, sem duplicação aqui. */}
-            <IconButton
-              aria-label="Fechar menu"
+            <BotaoIcone
+              rotulo="Fechar menu"
+              variante="suave"
+              icone={<Simbolo nome="close" />}
               data-fechar-folha=""
               onClick={onFechar}
-              sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
-            >
-              <Simbolo nome="close" tamanho={22} />
-            </IconButton>
+            />
           </Box>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             {contexto.dataRotulo}
@@ -279,7 +276,7 @@ export function FolhaMais({
               >
                 {online ? "Online" : "Offline"}
                 {contexto.atualizadoRotulo ? (
-                  <span className="leitura-assistiva">{`, ${contexto.atualizadoRotulo}`}</span>
+                  <Box component="span" sx={somenteLeitor}>{`, ${contexto.atualizadoRotulo}`}</Box>
                 ) : null}
               </Box>
             }

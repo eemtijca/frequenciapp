@@ -1,5 +1,5 @@
 // Catálogo único dos destinos de navegação: título, subtítulo, ícone e nome acessível.
-// Alimenta o trilho do desktop e a folha "Mais", em lista ou em grade.
+// Alimenta o menu lateral do desktop e a folha "Mais", em lista ou em grade.
 import {
   CADASTROS_GESTAO,
   CATEGORIAS_CONFIGURACOES,
@@ -18,6 +18,16 @@ export interface EntradaCatalogo {
 }
 
 export type DestinoRelatorios = "resumo" | "historico" | "grade" | "aluno" | "movimentacoes";
+
+/** Tela a abrir, com a seção, o dia ou a turma quando o caminho já os conhece. */
+export interface DestinoNavegacao {
+  visao: DestinoBarraInferior;
+  alvoChamada?: { dia: string; turmaId: string };
+  alvoParcial?: { dia: string };
+  relatorio?: DestinoRelatorios;
+  cadastro?: CadastroGestao;
+  configuracao?: DestinoConfiguracoes;
+}
 
 const SUBTITULOS_VISOES: Record<DestinoBarraInferior, string> = {
   painel: "Resumo do dia",
@@ -52,6 +62,9 @@ export const CATALOGO_RELATORIOS: Record<DestinoRelatorios, EntradaCatalogo> = {
     acessivel: "Relatório de saídas e entradas",
   },
 };
+
+/** Quem só consulta (Secretaria) lê a Grade e o Por aluno; Resumo, Histórico e movimentações ficam fora. */
+export const DESTINOS_DA_CONSULTA: readonly DestinoRelatorios[] = ["grade", "aluno"];
 
 export const CATALOGO_BI: EntradaCatalogo = {
   titulo: "FrequenciBI",

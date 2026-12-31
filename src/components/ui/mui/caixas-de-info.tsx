@@ -1,7 +1,7 @@
 // Informações curtas de um registro em selos e pilha, com agrupamento acessível.
-import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
 import type { SxProps, Theme } from "@mui/material/styles";
+import { Selo } from "./selo";
 
 export interface CaixasDeInfoProps {
   itens: ReadonlyArray<string | null | undefined | false>;
@@ -30,21 +30,7 @@ export function CaixasDeInfo({ itens, rotulo, sx }: CaixasDeInfoProps) {
       ]}
     >
       {visiveis.map((item, indice) => (
-        <Chip
-          key={indice}
-          variant="outlined"
-          size="small"
-          label={item}
-          sx={{
-            height: "auto",
-            maxWidth: "100%",
-            "& .MuiChip-label": {
-              paddingY: 0.5,
-              whiteSpace: "normal",
-              overflowWrap: "anywhere",
-            },
-          }}
-        />
+        <Selo key={indice} rotulo={item} />
       ))}
     </Stack>
   );

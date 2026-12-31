@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { diaDeChamada } from "../helpers/dia";
 import { escolherMesNoPeriodo } from "../helpers/calendario";
-import { nomeDoMes } from "@/domain/frequencia";
+import { rotuloMes } from "@/domain/frequencia";
 import { selecionarRelatorio, abrirDiaSeResumo, aguardarHidratacao } from "../helpers/pagina";
 
 test.use({ serviceWorkers: "block" });
@@ -116,9 +116,7 @@ test("mantém faltas e retrato quando a grade ganha aulas", async ({ page }) => 
   expect(respostaDoMes.status()).toBe(200);
   await expect(painel.getByRole("button", { name: /^Mês do resumo:/ })).toHaveAttribute(
     "aria-label",
-    new RegExp(
-      `^Mês do resumo: ${nomeDoMes(mesDaMassa).slice(0, 3)}/${mesDaMassa.slice(0, 4)}(,|$)`,
-    ),
+    new RegExp(`^Mês do resumo: ${rotuloMes(mesDaMassa)}(,|$)`),
   );
   await expect(painel).toHaveAttribute("aria-busy", "false");
   await painel.getByRole("combobox", { name: "Série do resumo" }).click();

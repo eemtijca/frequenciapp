@@ -1,6 +1,6 @@
 # Design system
 
-Contrato visual do FrequenciApp sobre Material UI v9, com tokens próprios em `src/theme`. A base do tema está no [ADR-081](adr/081-material-ui-e-tema-dos-templates.md), os avisos e ícones no [ADR-103](adr/103-avisos-em-toast-e-icones-de-simbolos.md) e a camada modal e a navegação no [ADR-104](adr/104-dialogos-nativos-e-navegacao-responsiva.md). O comportamento das telas continua descrito em [interface.md](interface.md).
+Contrato visual do FrequenciApp sobre Material UI v9, com tokens próprios em `src/theme`. A base do tema está no [ADR-081](adr/081-material-ui-e-tema-dos-templates.md), os avisos e ícones no [ADR-103](adr/103-avisos-em-toast-e-icones-de-simbolos.md), a camada modal e a navegação no [ADR-104](adr/104-dialogos-nativos-e-navegacao-responsiva.md) e a forma dos controles no [ADR-113](adr/113-forma-dos-controles-e-barra-do-topo.md). O comportamento das telas continua descrito em [interface.md](interface.md).
 
 ## Princípios
 
@@ -35,7 +35,7 @@ Use a grade de `src/theme/layout.ts` com 4 colunas no celular, 8 a partir de 640
 | 1152 px         | Painel, Chamada, Chamada Parcial e cadastros da Gestão. |
 | 1280 px         | Relatórios largos, Grade e FrequenciBI.                 |
 
-As larguras incluem as margens internas do contêiner. Escolha a faixa por `LayoutConteudo`, não por um limite ad hoc de página. O trilho, a barra inferior, o esqueleto, o rodapé da Chamada e o de Configurações compartilham a fronteira de 1024 px. O antigo ponto de 905 px reserva os 240 px cedo demais para a lista e os controles lado a lado.
+As larguras incluem as margens internas do contêiner. Escolha a faixa por `LayoutConteudo`, não por um limite ad hoc de página. O menu lateral, a barra inferior, o esqueleto, o rodapé da Chamada e o de Configurações compartilham a fronteira de 1024 px. O antigo ponto de 905 px reserva os 240 px cedo demais para a lista e os controles lado a lado.
 
 ## Tipografia
 
@@ -59,7 +59,7 @@ A família de texto é Instrument Sans, carregada por `next/font/google` com a v
 Regras:
 
 - `h1` e `h2` usam Wix Madefor Display; o restante usa Instrument Sans. Destaques maiores, como o título da Entrada no desktop, usam 40 px com altura de linha de 46 px.
-- Cada página tem um único `h1` visível por faixa de tamanho, conforme a hierarquia do documento.
+- Cada página tem um único `h1`. No aplicativo, a barra do topo mostra o nome da tela e o `h1` do conteúdo existe só para leitores de tela, com o mesmo nome.
 - `textTransform` é `none`. Nenhum botão ou aba usa caixa alta automática.
 - Números de tabela, contadores, datas, percentuais e indicadores usam `font-variant-numeric: tabular-nums`, com Red Hat Mono quando a coluna precisa de alinhamento rígido.
 - O texto corrente não desce abaixo de 14 px. Texto de 12 px fica restrito a legenda, ajuda e metadado.
@@ -122,46 +122,48 @@ Regras:
 
 ## Botões
 
-| Variante MUI      | Aparência                  | Uso                                               |
-| ----------------- | -------------------------- | ------------------------------------------------- |
-| `primary` contido | verde institucional sólido | ação principal, como Entrar ou Salvar             |
-| `inherit` contido | fundo e contorno neutros   | ação de apoio que precisa de ênfase intermediária |
-| `error` contido   | vermelho semântico         | ação destrutiva, como Excluir                     |
-| `outlined`        | contorno e fundo do papel  | ação secundária                                   |
-| `text`            | sem fundo em repouso       | ação discreta, como Voltar ou Fechar              |
+`Botao` e `BotaoIcone`, em `src/components/ui/mui/botao.tsx`, são os únicos botões do aplicativo.
+
+| Variante     | Aparência                                    | Uso                                                       |
+| ------------ | -------------------------------------------- | --------------------------------------------------------- |
+| `principal`  | verde institucional sólido, com sombra curta | ação principal, como Entrar ou Salvar                     |
+| `contorno`   | fundo do controle, fio de 1 px e sombra      | padrão; com `aria-pressed` ligado, vira a opção escolhida |
+| `suave`      | fundo neutro, sem fio nem sombra             | apoio ao lado da principal, como Cancelar                 |
+| `texto`      | só o rótulo, sublinhado sob o ponteiro       | ação discreta dentro de um texto ou cartão                |
+| `destrutivo` | vermelho semântico sólido, com sombra curta  | ação destrutiva, como Excluir                             |
 
 Regras:
 
-- Nas primitivas compartilhadas, use `principal` ou `neutro` para explicitar a função. Os nomes `primario` e `secundario` mantêm a compatibilidade dos chamadores que ainda serão revisados.
-- Altura pequena de 36 px e altura média de 40 px.
+- Botões têm forma de pílula. `BotaoIcone` é redondo.
+- São duas alturas: 44 px por padrão e 36 px (`pequeno`) dentro de cartões e tabelas. O rótulo tem 14 px nas duas.
+- O rótulo que não cabe na linha quebra dentro do botão, e o ícone mantém o tamanho. Um grupo de botões que quebra linha usa `useFlexGap`, para a segunda linha ter o mesmo espaço e começar na mesma margem.
 - O alvo de toque é de 48 px, mesmo quando a caixa visível é menor.
-- No celular, Salvar em Configurações tem altura visível de 44 px, raio de 12 px, rótulo de 13 px e alvo de toque de 48 px.
+- A sombra curta existe só no tema claro. No escuro, o contorno separa o controle do fundo.
 - O foco visível tem 2 px com a cor primária; em cores forçadas, use um indicador do sistema independente do fundo.
-- Não há sombra em repouso.
 - `textTransform` é `none`.
-- Cada região tem uma única ação principal. Duas ações contidas verdes na mesma região não são permitidas.
+- Cada região tem uma única ação principal. Dois botões `principal` na mesma região não são permitidos.
 - Em carregamento, o botão fica ocupado, ignora toque duplo e mantém o rótulo legível.
-- O botão de ícone tem rótulo acessível e área de toque de 48 dp.
+- O botão de ícone tem rótulo acessível.
 - O botão com `href` usa `NextLink` por dentro. `href` e `onClick` não coexistem.
+- Abas e preferências usam o trilho de `src/components/ui/mui/trilho.ts`: as opções têm a mesma largura, a de nome longo cresce, a que não cabe desce de linha, e a ligada ganha fundo, sombra curta e um fio com contraste de 3:1.
+- Selos têm cantos de 6 px, para não parecerem botões.
 
 ## Campos e formulários
 
+- `Campo` liga rótulo, controle, texto de apoio, contador e erro. O rótulo fica acima, a 8 px do controle. O placeholder é exemplo, não rótulo.
 - `TextField` usa `variant="outlined"`.
-- Altura média de 40 px e pequena de 36 px. Em telas de toque, campos e seletores sobem para 48 px, e a caixa inteira abre ou foca o controle. A Entrada e campos com ação interna comportam alvos maiores.
-- Fundo de campo, borda funcional de 1 px e raio de 8 px. Os seletores de data e hora usam no tema os mesmos papéis de fundo, borda e foco do `OutlinedInput`. Cartões usam raio de 16 px.
-- Cartões têm padding de 16 px no celular e 24 px a partir de 640 px.
-- O rótulo fica acima do campo, com `FormLabel`. O placeholder é exemplo, não rótulo.
-- Texto de apoio e erro ficam abaixo, com `FormHelperText`.
+- Campos e seletores têm 44 px de altura e forma de pílula. Em telas de toque, a caixa mantém a altura e o controle aceita o toque em 48 px. Um campo de várias linhas tem raio de 24 px.
+- Seletores que abrem uma lista, um calendário ou uma janela têm a sombra curta dos botões. Campos em que se digita não têm sombra.
+- Fundo de campo e borda funcional de 1 px. Os seletores de data e hora usam no tema os mesmos papéis de fundo, borda e foco do `OutlinedInput`.
+- Cartões usam raio de 16 px e padding de 16 px no celular e 24 px a partir de 640 px.
 - O foco tem contorno de 2 px.
-- Não existe a linha inferior única do tema anterior.
 - O erro usa `error` e `helperText`, com `aria-describedby` ligando o campo à mensagem.
 - O campo obrigatório é identificado no rótulo e no texto de apoio.
 - O campo desabilitado mantém contraste e não usa `opacity` global. No tema claro, o contorno dele é mais claro que o do campo ativo.
 - O campo de senha tem botão Mostrar e Ocultar com rótulo alternado.
 - O campo de busca tem `InputAdornment` no início e botão de limpar no fim, com rótulo acessível.
-- O formulário usa `FormControl`, `FormLabel`, `TextField` e `FormHelperText`.
 - No celular, o formulário tem uma coluna. No desktop, tem duas colunas com gap de 24 px.
-- As ações ficam alinhadas à direita no rodapé. Cancelar é `text` ou `outlined`.
+- Numa janela, as ações dividem a largura do rodapé, com Cancelar em `suave`. Em um formulário na página, ficam alinhadas à direita.
 
 ## Tabelas
 
@@ -180,7 +182,8 @@ Regras:
 
 ## Diálogos e sobreposições
 
-- `SuperficieModal` usa `<dialog>` com `showModal()`. `Dialogo` e `DialogoConfirmacao` compartilham a superfície; `DialogoPadrao` mantém o contrato dos formulários que já o usam. O diálogo central tem largura máxima de 560 px, raio de 24 px e altura definida pelo conteúdo, limitada à janela. Formulários grandes podem ocupar a tela no celular.
+- `SuperficieModal` usa `<dialog>` com `showModal()`. `Dialogo` é a janela do sistema, com título, frase de apoio, conteúdo rolável e ações; `DialogoConfirmacao` é a mesma janela com cancelar e confirmar. A largura máxima é de 560 px, o raio de 24 px e a altura definida pelo conteúdo, limitada à tela.
+- Abaixo de 768 px, a janela abre junto à borda inferior, com margem de 12 px. Formulários longos podem ocupar a tela. A partir de 768 px, abre no centro.
 - A janela ignora o ponteiro nos primeiros 300 ms e qualquer acionamento ao sair: no toque duplo, o segundo toque não confirma o que acabou de abrir nem repete a ação. O foco fica nela até a saída terminar. A lista de opções dos seletores tem a mesma espera ao abrir, porque pode cobrir o próprio campo.
 - Nome por `aria-labelledby` ou `aria-label` e descrição quando houver. Confirmações bloqueantes usam `alertdialog` e focam a ação segura. Cancele com Escape, com o botão de fechamento e, quando permitido, com clique no véu. Operações em andamento não fecham acidentalmente.
 - A camada superior torna o fundo inerte. O conteúdo tem rolagem própria e contém a propagação, sem alterar `overflow` da página. Ao sair, o foco volta ao controle de origem ou ao destino da navegação.
@@ -193,7 +196,7 @@ Regras:
 | ------------------------- | ---------------------------------- |
 | Barra superior no celular | 56 px                              |
 | Barra superior no desktop | 64 px                              |
-| Gaveta (rail)             | 240 px                             |
+| Menu lateral              | 240 px                             |
 | Barra inferior no celular | 49 px + área segura                |
 | Folha Mais                | até 92% da altura da janela        |
 | Item de navegação         | 48 px de altura e 16 px de padding |
@@ -204,38 +207,48 @@ Regras:
 
 Regras:
 
-- O trilho é permanente a partir de 1024 px, com 240 px reservados uma vez ao lado do conteúdo e os destinos agrupados em Diário, Acadêmico, Análise e Gestão. O esqueleto de carregamento reserva a mesma coluna a partir desse ponto, para o conteúdo não saltar quando o shell aparece. Abaixo de 1024 px, a barra inferior adaptativa e a folha Mais substituem o trilho.
-- A barra superior usa a altura da faixa, com marca no celular e nome da visão no desktop. No celular ela mostra Atualizar tela e Notificações. Tamanho do conteúdo e Animações da interface ficam no menu da conta, com Tema no mesmo menu no celular.
+- O menu lateral é permanente a partir de 1024 px, com 240 px reservados uma vez ao lado do conteúdo e os destinos agrupados em Diário, Acadêmico, Análise e Gestão. O esqueleto de carregamento reserva a mesma coluna a partir desse ponto, para o conteúdo não saltar quando o shell aparece. Abaixo de 1024 px, a barra inferior adaptativa e a folha Mais substituem o menu lateral.
+- A barra do topo fica sobre o fundo da página, sem linha nem marca, e mostra o nome da tela em qualquer largura, alinhado ao conteúdo. À direita ficam Atualizar tela, que informa a hora da última leitura, e Notificações. Tema, Animações da interface e Tamanho do conteúdo ficam no menu da conta.
+- O menu lateral tem quatro níveis (principal, Relatórios, Gestão e Configurações), montados pelo catálogo de destinos. Trocar de nível não troca a tela.
 - O item ativo usa `aria-current="page"` e o destaque verde suave. Se a seção ativa estiver recolhida, a categoria visível assume essa indicação até a seção reaparecer.
 - A folha Mais contém o foco. Escape, o botão Fechar menu, o toque fora e o deslize para baixo a partir do cabeçalho devolvem o foco ao botão Mais. Escolher um destino final ou ampliar para desktop leva o foco ao título ativo. Avisos de pendência e ações da conta transferem o foco ao próprio diálogo. A folha achata os destinos de Relatórios, os cadastros da Gestão e as seções de Configurações, com visibilidade por papel e configuração, cartão de contexto por rascunho, feriado ou cobertura do dia e estado de conexão ao vivo. Ela não repete Atualizar, Notificações nem Tema, que ficam na barra superior ou no menu da conta.
 - O conteúdo começa abaixo da barra superior, que participa do layout.
 - A faixa offline fica abaixo da barra superior e acima do conteúdo.
-- A barra de salvamento fica dentro do fluxo do conteúdo, como rodapé fixo com safe area, e nunca flutua sobre a lista sem reservar espaço.
-- Cartões têm borda discreta sobre o fundo tonal; a sombra ambiente suave fica restrita a cartões interativos, menus, popovers, diálogos e avisos.
+- `BarraSalvamento` atende a Chamada e as Configurações: a situação de um lado e as ações do momento do outro, no fim da tela e com a largura do conteúdo. No celular, encosta na barra inferior. Ela publica a própria altura, e os avisos e a rolagem do foco param acima dela.
+- Cartões têm borda discreta sobre o fundo tonal; a sombra suave fica restrita a cartões no tema claro, menus, popovers, diálogos e avisos.
 
 ### Componentes de composição
 
-| Componente         | Papel                                                     |
-| ------------------ | --------------------------------------------------------- |
-| `LayoutPagina`     | shell com trilho, barra inferior, `main` e faixa offline  |
-| `LayoutConteudo`   | largura de leitura, gestão ou larga, com margem da grade  |
-| `CabecalhoPagina`  | título, descrição curta e ações da página                 |
-| `SecaoConteudo`    | assunto com título, descrição, ações e conteúdo           |
-| `GradeCartoes`     | grade de 12 colunas para indicadores e gráficos           |
-| `FormularioPadrao` | formulário de uma ou duas colunas com rodapé de ações     |
-| `TabelaPadrao`     | tabela com caption, cabeçalho fixo e primeira coluna fixa |
-| `DialogoPadrao`    | diálogo de 560 px com título, conteúdo, alerta e ações    |
-| `EstadoVazio`      | ícone, título, descrição e ação para listas sem dados     |
+| Componente           | Papel                                                          |
+| -------------------- | -------------------------------------------------------------- |
+| `LayoutPagina`       | shell com menu lateral, barra inferior, `main` e faixa offline |
+| `BarraTopo`          | nome da tela e ações redondas                                  |
+| `LayoutConteudo`     | largura de leitura, gestão ou larga, com margem da grade       |
+| `BarraSalvamento`    | situação e ações de salvar, no fim da tela                     |
+| `CabecalhoPagina`    | título, descrição curta e ações das páginas sem o shell        |
+| `SecaoConteudo`      | assunto com título, descrição, ações e conteúdo                |
+| `GradeCartoes`       | grade de 12 colunas para indicadores e gráficos                |
+| `Cartao`             | superfície de 16 px de raio; `CartaoCabecalho` é a faixa dele  |
+| `ListaDados`         | pares de rótulo e valor em janelas e resumos                   |
+| `FaixaBlocos`        | escolha entre poucos blocos, como os dias da semana            |
+| `BarraMarcas`        | proporção de presenças, faltas e faltas justificadas           |
+| `navegacao-periodo`  | seletor de dia ou de mês, com ou sem setas ao lado             |
+| `FormularioPadrao`   | formulário de uma ou duas colunas com rodapé de ações          |
+| `TabelaPadrao`       | tabela com caption, cabeçalho fixo e primeira coluna fixa      |
+| `Dialogo`            | janela com título, frase de apoio, conteúdo e ações            |
+| `DialogoConfirmacao` | janela de cancelar e confirmar, com o foco em cancelar         |
+| `EstadoVazio`        | ícone, título, descrição e ação para listas sem dados          |
 
 Regras de composição:
 
 - O aplicativo autenticado compartilha o shell; as páginas independentes reutilizam as mesmas primitivas de composição.
 - Toda página usa `LayoutConteudo`.
-- `CabecalhoPagina` aparece uma vez por página.
-- Indicadores e gráficos usam `GradeCartoes`. Nenhuma tela monta `display: grid` próprio.
+- `CabecalhoPagina` aparece uma vez por página, nas telas fora do shell. Dentro do shell, a barra do topo já dá o nome; só um item aberto na própria tela, como uma prova, tem cabeçalho, de nível 2.
+- Indicadores e gráficos em colunas iguais usam `GradeCartoes`.
 - Formulários usam `FormularioPadrao`. Nenhuma tela monta grid de formulário próprio.
 - Tabelas usam `TabelaPadrao`.
-- Diálogos usam `Dialogo` e `DialogoConfirmacao`; formulários existentes podem usar o adaptador `DialogoPadrao`.
+- Janelas usam `Dialogo` e `DialogoConfirmacao`. Nenhuma tela monta a própria.
+- Texto só para leitores de tela usa `somenteLeitor`; uma barra fixa alinha com o conteúdo por `faixaDoConteudo`.
 - Listas vazias usam `EstadoVazio`.
 
 ## Padrões por tela
@@ -274,7 +287,7 @@ Regras de composição:
 ### Chamada Parcial
 
 - Cabeçalho com título, subtítulo em telas largas e ação de enviar para a planilha, quando disponível.
-- Painel único com turma, data, busca, situação na Seduc e Voltar para hoje quando aplicável. A lista apresenta a contagem de resultados.
+- Painel único com turma, data entre setas, busca e situação na Seduc. A volta para hoje fica no calendário. A lista apresenta a contagem de resultados.
 - Controles lado a lado quando houver espaço e empilhados em telas estreitas.
 - Tabela no desktop e cartões no celular, com nome, situação, registro e ações.
 - Formulário de personalização com Dia inteiro, Manhã, Tarde ou aulas e justificativa antecipada.
@@ -292,7 +305,7 @@ Regras de composição:
 ### Saídas e Entradas
 
 - Abas Saídas e Entradas, com a aba ativa na URL.
-- Data e última atualização agrupadas, com folga de 8 px. Só o trilho das abas divide espaço com a ação Planilha.
+- Data entre setas, abaixo das abas. Só o trilho das abas divide espaço com a ação Planilha.
 - Formulário com busca de aluno e ação de registro no rodapé. Abaixo de 768 px usa uma coluna; a partir de 768 px, Turma e Aluno, Momento e Horário só ficam lado a lado se cada campo tiver pelo menos 240 px. A justificativa ocupa toda a largura.
 - Histórico do dia em uma seção distinta, com contagem após a leitura bem-sucedida, alunos separados por divisores e remoção confirmada. O histórico de saídas começa bloqueado; o de entradas mantém o filtro por turma.
 - `SecaoConteudo` e `EstadoVazio` compõem o histórico. A região de status permanece montada e anuncia a contagem após a leitura. Durante o carregamento ou uma falha, a lista, a contagem e as ações de remoção ficam ocultas. Tentar novamente consulta apenas o dia e, em Entradas, a turma selecionada.
@@ -302,7 +315,7 @@ Regras de composição:
 
 ### Relatórios
 
-- Resumo, Histórico, Grade, Por aluno e Saídas e Entradas são destinos no painel lateral da aplicação, sem barra de abas no conteúdo. O destino ativo usa `aria-current`. Voltar ao menu principal não troca a seção; reescolher a seção ativa preserva filtros e rolagem.
+- Resumo, Histórico, Grade, Por aluno e Saídas e Entradas são destinos do menu lateral e da folha Mais, sem barra de abas no conteúdo. O destino ativo usa `aria-current`. Voltar ao menu principal não troca a seção; reescolher a seção ativa preserva filtros e rolagem.
 - Filtros de mês, série, turma e período.
 - No Resumo, mês, Série e Turma compartilham o grupo de período e escopo. Os campos ficam lado a lado quando a largura do painel permite, sem reduzir os alvos. Nomes longos podem receber reticências no valor fechado; a descrição acessível e o menu mantêm o nome inteiro.
 - Os quatro indicadores do Resumo compartilham um cartão, com destaque tipográfico para a taxa de infrequência. Comparação vem antes da evolução no painel estreito. No painel largo, ficam lado a lado, com mais largura para o gráfico e a tabela diária.
@@ -319,14 +332,14 @@ Regras de composição:
 ### Alunos
 
 - Lista agrupada por turma atual ou por turma de origem.
-- Cabeçalho compacto com contagem e última atualização, próximo do agrupamento e da busca por nome.
+- Contagem de alunos junto do agrupamento e da busca por nome.
 - Nomes longos quebram sem corte. Origem ou turma atual aparece quando difere; a situação é indicada por texto.
 - Consulta apenas para a coordenação, sem ação de escrita.
 - O cadastro e a importação ficam na Gestão.
 
 ### Gestão
 
-- Séries, Turmas, Alunos, Equipe, Diretores e Configurações são destinos do grupo Gestão no trilho e na folha Mais. O destino ativo usa `aria-current`.
+- Séries, Turmas, Alunos, Equipe, Diretores e Configurações são destinos do grupo Gestão no menu lateral e na folha Mais. O destino ativo usa `aria-current`.
 - Formulários em diálogo e tabelas com ações.
 - Séries e Turmas mantêm `TabelaPadrao`: nomes longos quebram sem corte, Ordem e Aulas respeitam a largura legível do conteúdo, e as ações podem ocupar mais de uma linha no celular sem perder a identificação do registro nem reduzir os alvos de toque.
 - Nova série, Nova turma e Reorganizar turmas ficam no cabeçalho dos respectivos cadastros. Os estados sem registros mantêm os atalhos secundários Criar série e Criar turma, quando aplicáveis. Editar, excluir e abrir Horários ficam junto da linha correspondente.
@@ -336,9 +349,9 @@ Regras de composição:
 - O diálogo de cadastro e edição de aluno ocupa a tela no celular. Os seletores mantêm a busca e mostram os rótulos completos das turmas selecionadas e das opções.
 - Equipe e Diretores mantêm uma única tabela. Abaixo de 640 px de largura útil, identificação e ações se empilham no mesmo registro, sem reduzir o alvo de toque. Nomes, e-mails, identificadores e vínculos podem quebrar em mais de uma linha. Nova conta e Novo diretor são as ações principais de seus cadastros.
 - Nas listas de Equipe e Diretores, papel, situação e validade são comunicados também por texto. Os diálogos quebram títulos longos; emitir, regenerar e revogar a palavra-chave mantêm o diretor identificado e os passos de confirmação existentes.
-- Em Configurações, Escola, Horários, Planilhas, Acesso e avisos e Dados agrupam as seções. No desktop, o trilho agrupa destinos; no celular, as seções ficam acessíveis na folha Mais e os atalhos de Configurações permanecem no conteúdo. Escolher um destino fecha a folha sem esperar o conteúdo. Só esperas perceptíveis mostram um esqueleto não modal no conteúdo.
+- Em Configurações, Escola, Horários, Planilhas, Acesso e avisos e Dados agrupam as seções. No desktop, o menu lateral agrupa destinos; no celular, as seções ficam acessíveis na folha Mais e os atalhos de Configurações permanecem no conteúdo. Escolher um destino fecha a folha sem esperar o conteúdo. Só esperas perceptíveis mostram um esqueleto não modal no conteúdo.
 - A preferência Animações da interface, na conta, persiste no navegador: Sistema segue o dispositivo e Ativadas ou Desativadas prevalecem quando escolhidas explicitamente. Sem movimento, a troca e o foco são imediatos e o carregamento mantém uma indicação estática. Desativar durante o fechamento de uma superfície conclui a transição em curso sem esperar pela duração anterior. Ver [ADR-104](adr/104-dialogos-nativos-e-navegacao-responsiva.md).
-- Rascunho único, revisão, conflito e confirmação antes de salvar.
+- Rascunho único, revisão, conflito e confirmação antes de salvar. As ações ficam na mesma barra de salvar da Chamada.
 - Em Horários, Provas usa data, início, fim, disciplina e seleção de turmas por série, com checkbox tri-state e contagem.
 - A gravação das provas é imediata, fora do rascunho único.
 - O layout segue o CRUD do template, sem cartão aninhado e sem ação administrativa perdida.
@@ -376,7 +389,7 @@ Regras de composição:
 - Offline: `Alert` fixo abaixo da barra superior, com os dados atuais preservados.
 - Falha regional: a região afetada mostra o aviso e o restante da tela continua utilizável.
 - Avisos globais usam React-Toastify com leitura acessível; alertas de contexto ficam no próprio conteúdo.
-- O aviso de sucesso fica no canto inferior direito no desktop e acima da barra de ações no celular.
+- Os avisos ficam no canto inferior direito no desktop e acima da navegação inferior no celular. Com a barra de salvar na tela, ficam acima dela; com uma janela aberta, no topo.
 - Nenhum estado usa apenas cor. Todo estado tem texto, ícone ou padrão.
 
 ## Acessibilidade
@@ -410,11 +423,11 @@ Regras de composição:
 - `motion`. Transições usam os componentes e as transições do MUI.
 - Larguras locais, `max-w-*`, `w-[...]`, `maxWidth` por tela e contêiner próprio.
 - Cartão dentro de cartão.
-- `display: grid` próprio fora de `GradeCartoes` e `FormularioPadrao`.
+- Grade de colunas própria para cartões ou formulários, fora de `GradeCartoes` e `FormularioPadrao`.
 - `position: absolute` ou `fixed` fora de overlays, barras fixas e elementos previstos.
 - Margem, padding ou altura fora da grade de 8 dp.
 - Cor hexadecimal, `oklch` ou `rgb` fixa no componente.
-- Sombra em controles e gradientes nos botões.
+- Gradiente em botões e sombra em controles fora do que define o [ADR-113](adr/113-forma-dos-controles-e-barra-do-topo.md).
 - Posicionamento, largura ou animação própria de diálogo.
 - Recharts fora de `src/components/bi/**`.
 - Pacotes Data Grid Pro, Tree View Pro e Charts Pro.

@@ -15,7 +15,7 @@ import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { Alerta } from "@/components/ui/mui/alerta";
-import { DialogoPadrao } from "@/components/layout/dialogo-padrao";
+import { Dialogo } from "@/components/ui/mui/dialogo";
 import { FAMILIA_MONO } from "@/theme/tipografia";
 
 interface Props {
@@ -49,17 +49,17 @@ export function DialogoColarLocais({ aberto, alunos, onFechar, onAplicar }: Prop
   });
 
   return (
-    <DialogoPadrao
+    <Dialogo
       aberto={aberto}
       onFechar={() => {
         if (!executando) onFechar();
       }}
       titulo="Colar locais"
       descricao="Uma linha por aluno, com o nome e o local separados por tabulação, ponto e vírgula ou barra vertical. O nome precisa ser o do aluno já inscrito nesta prova. Linha sem par, nome repetido ou local divergente não é gravada."
-      tamanho="grande"
+      telaCheiaNoCelular
       acoes={
         <>
-          <Botao variante="texto" type="button" disabled={executando} onClick={onFechar}>
+          <Botao variante="suave" type="button" disabled={executando} onClick={onFechar}>
             Cancelar
           </Botao>
           <Botao
@@ -148,6 +148,6 @@ export function DialogoColarLocais({ aberto, alunos, onFechar, onAplicar }: Prop
           </Stack>
         ) : null}
       </Stack>
-    </DialogoPadrao>
+    </Dialogo>
   );
 }

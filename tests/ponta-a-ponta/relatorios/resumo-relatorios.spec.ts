@@ -54,16 +54,14 @@ test("mostra comparação, filtra a turma e oferece os dados do gráfico sem cor
   await expect(painel.getByRole("row").nth(2)).toContainText("Sem registro");
   await page.setViewportSize({ width: 360, height: 780 });
   await painel.getByRole("button", { name: "Mês seguinte do resumo" }).click();
-  const periodo = painel.getByRole("button", { name: /^Mês do resumo:/ });
-  await expect(periodo).toContainText("Este mês");
+  const periodo = painel.getByRole("button", { name: /^Mês do resumo: .+, este mês$/ });
+  await expect(periodo).toBeVisible();
   await expect(painel).toHaveAttribute("aria-busy", "false");
-  await expect
-    .poll(() =>
-      periodo
-        .locator(".numerais-tabulares")
-        .evaluate((rotulo) => rotulo.clientWidth > 0 && rotulo.scrollWidth <= rotulo.clientWidth),
-    )
-    .toBe(true);
+  expect(
+    await periodo.evaluate((campo) =>
+      [...campo.querySelectorAll("span")].every((texto) => texto.scrollWidth <= texto.clientWidth),
+    ),
+  ).toBe(true);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);

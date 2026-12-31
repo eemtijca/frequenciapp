@@ -25,6 +25,7 @@ import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
 import { Selo } from "@/components/ui/mui/selo";
 import { Simbolo } from "@/components/ui/mui/simbolo";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface Props {
   configuracoes: Configuracoes;
@@ -240,10 +241,8 @@ export default function SecaoBarraInferior({ configuracoes, disabled = false, on
               <Botao
                 type="button"
                 variante="texto"
-                tamanho="pequeno"
                 disabled={disabled || papelNoPadrao}
                 onClick={restaurarPadrao}
-                sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
               >
                 Restaurar padrão
               </Botao>
@@ -303,7 +302,7 @@ export default function SecaoBarraInferior({ configuracoes, disabled = false, on
                         })}
                       >
                         <span aria-hidden="true">{indice + 1}º</span>
-                        <Box component="span" sx={ESTILO_SOMENTE_LEITOR}>
+                        <Box component="span" sx={somenteLeitor}>
                           {indice + 1}º lugar
                         </Box>
                       </Box>
@@ -333,7 +332,6 @@ export default function SecaoBarraInferior({ configuracoes, disabled = false, on
                           disabled={disabled || indice === 0}
                           icone={<Simbolo nome="arrow_upward" />}
                           onClick={() => mover(indice, -1)}
-                          sx={ESTILO_ALVO_TOQUE}
                         />
                         <BotaoIcone
                           rotulo={`Descer ${meta.rotulo}`}
@@ -342,7 +340,6 @@ export default function SecaoBarraInferior({ configuracoes, disabled = false, on
                           disabled={disabled || indice === selecionados.length - 1}
                           icone={<Simbolo nome="arrow_downward" />}
                           onClick={() => mover(indice, 1)}
-                          sx={ESTILO_ALVO_TOQUE}
                         />
                         <BotaoIcone
                           rotulo={`Remover ${meta.rotulo} da barra inferior`}
@@ -351,10 +348,7 @@ export default function SecaoBarraInferior({ configuracoes, disabled = false, on
                           disabled={disabled}
                           icone={<Simbolo nome="delete" />}
                           onClick={() => alternarDestino(destino, false)}
-                          sx={(tema) => ({
-                            ...ESTILO_ALVO_TOQUE,
-                            color: tema.vars.palette.falta.main,
-                          })}
+                          sx={{ color: "falta.main" }}
                         />
                       </Stack>
                     </Stack>
@@ -459,21 +453,3 @@ export default function SecaoBarraInferior({ configuracoes, disabled = false, on
     </Box>
   );
 }
-
-const ESTILO_ALVO_TOQUE = {
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-  minWidth: TOKENS_LAYOUT.alvoToque,
-} as const;
-
-const ESTILO_SOMENTE_LEITOR = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;

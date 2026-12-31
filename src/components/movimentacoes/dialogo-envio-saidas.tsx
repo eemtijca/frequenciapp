@@ -70,6 +70,7 @@ interface Props {
   aberto: boolean;
   onAbrir: (aberto: boolean) => void;
   mes: string;
+  mesCorrente: string;
   onMes: (mes: string) => void;
   modoCompleto: boolean;
   aoConcluir: () => void;
@@ -108,6 +109,7 @@ export default function DialogoEnvioSaidas({
   aberto,
   onAbrir,
   mes,
+  mesCorrente,
   onMes,
   modoCompleto,
   aoConcluir,
@@ -274,10 +276,9 @@ export default function DialogoEnvioSaidas({
       aberto={aberto}
       onFechar={() => onAbrir(false)}
       titulo={`Enviar saídas e entradas · ${rotuloMes(mes)}`}
-      tamanho="medio"
       acoes={
-        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-          <Botao type="button" variante="contorno" onClick={() => onAbrir(false)}>
+        <>
+          <Botao type="button" variante="suave" onClick={() => onAbrir(false)}>
             Cancelar
           </Botao>
           <Botao
@@ -290,7 +291,7 @@ export default function DialogoEnvioSaidas({
           >
             Enviar
           </Botao>
-        </Stack>
+        </>
       }
     >
       <Stack spacing={2}>
@@ -299,10 +300,9 @@ export default function DialogoEnvioSaidas({
             id="envio-mes"
             modo="mes"
             valor={mes}
-            max={mes}
+            max={mesCorrente}
             disabled={enviando}
             rotuloAcessivel="Mês do envio das saídas e entradas"
-            rotulo={rotuloMes(mes)}
             onValor={trocarMes}
           />
         </Box>
