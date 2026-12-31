@@ -1,6 +1,7 @@
 // Proporção entre faltas sem justificativa, justificadas e presenças, em uma barra fina.
 import Box from "@mui/material/Box";
 import { cor, raio } from "@/theme/sistema";
+import { contar } from "@/domain/texto";
 
 interface Props {
   semJustificativa: number;
@@ -12,7 +13,7 @@ export function BarraMarcas({ semJustificativa, justificadas, presentes }: Props
   return (
     <Box
       role="img"
-      aria-label={`${semJustificativa} ${semJustificativa === 1 ? "falta" : "faltas"} sem justificativa, ${justificadas} ${justificadas === 1 ? "justificada" : "justificadas"} e ${presentes} ${presentes === 1 ? "presente" : "presentes"}`}
+      aria-label={`${contar(semJustificativa, "falta")} sem justificativa, ${contar(justificadas, "justificada")} e ${contar(presentes, "presente")}`}
       sx={{
         display: "flex",
         gap: "2px",

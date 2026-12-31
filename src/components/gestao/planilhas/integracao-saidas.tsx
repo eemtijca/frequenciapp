@@ -15,6 +15,7 @@ import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 import { CABECALHO_SAIDAS, type AbaSaidaEsquema } from "@/domain/planilha-saidas";
 import { rotuloInstante } from "@/domain/planilha";
 import { rotuloData } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 import { Abas } from "@/components/ui/mui/abas";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
@@ -195,7 +196,7 @@ export default function IntegracaoSaidas({
           return dados.sugestao?.aba ?? "";
         });
         avisarSucesso(
-          `${dados.abas.length} ${dados.abas.length === 1 ? "aba lida" : "abas lidas"}.`,
+          `${contar(dados.abas.length, "aba lida", "abas lidas")}.`,
           "Confira a aba do registro antes de salvar.",
           aviso,
         );

@@ -24,6 +24,7 @@ import {
   type MovimentacaoRelatorio,
   type RelatorioMovimentacoes,
 } from "@/domain/relatorio-movimentacoes";
+import { contar } from "@/domain/texto";
 import { pedir } from "@/lib/api-cliente";
 import { mensagemAmigavel } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
@@ -63,10 +64,7 @@ const MODOS: { valor: Modo; rotulo: string }[] = [
 
 /** Totais de saídas e entradas, cada um na própria caixa. */
 function contagens(saidas: number, entradas: number): string[] {
-  return [
-    `${saidas} ${saidas === 1 ? "saída" : "saídas"}`,
-    `${entradas} ${entradas === 1 ? "entrada" : "entradas"}`,
-  ];
+  return [contar(saidas, "saída"), contar(entradas, "entrada")];
 }
 
 /** Uma saída ou entrada, com o aluno quando o grupo é a turma. */

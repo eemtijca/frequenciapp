@@ -1,7 +1,6 @@
 // Confere a seleção da base através do consumidor real, de consultas ordenadas
 // sintéticas e da regra pura que desempata transferências no mesmo dia.
 import { beforeEach, expect, it, vi } from "vitest";
-import { ORDEM_BASE_CHAMADA, compararBases, escolherBase } from "@/domain/base-chamada";
 const d = vi.hoisted(() => ({ chamadas: vi.fn() }));
 const tx = vi.hoisted(() => ({
   frequencia: { findMany: d.chamadas },
@@ -85,19 +84,7 @@ beforeEach(() => {
     }),
   );
 });
-it("a ordem compartilhada é criação decrescente com identificador crescente", () => {
-  expect(ORDEM_BASE_CHAMADA).toEqual([{ criadoEm: "desc" }, { id: "asc" }]);
-  expect(
-    escolherBase([
-      { id: "b", criadoEm: new Date(200) },
-      { id: "a", criadoEm: new Date(200) },
-      { id: "c", criadoEm: new Date(100) },
-    ]),
-  ).toEqual({ id: "a", criadoEm: new Date(200) });
-  expect(
-    compararBases({ id: "b", criadoEm: new Date(200) }, { id: "a", criadoEm: new Date(200) }),
-  ).toBe(1);
-});
+
 it("editar somente colega não troca a base dos dois alunos, independentemente da entrada", async () => {
   for (const ordem of [linhas, [...linhas].reverse()]) {
     linhas = ordem;

@@ -44,7 +44,6 @@ export const CATEGORIAS_CONFIGURACOES = [
 ] as const;
 
 type Categoria = (typeof CATEGORIAS_CONFIGURACOES)[number];
-export type CategoriaConfiguracoes = Categoria["valor"];
 type Secao = Extract<Categoria, { secoes: readonly unknown[] }>["secoes"][number];
 export type DestinoConfiguracoes =
   Secao["valor"] | Exclude<Categoria, { secoes: unknown }>["valor"];

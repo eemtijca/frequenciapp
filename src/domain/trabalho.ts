@@ -141,17 +141,6 @@ export function desfechoDoTrabalho(
   };
 }
 
-/** Estados que ainda podem executar ou exigir resolução. */
-export function estadoAberto(estado: EstadoTrabalho): boolean {
-  return (
-    estado === "PENDENTE" ||
-    estado === "DISPONIVEL" ||
-    estado === "EM_EXECUCAO" ||
-    estado === "AGUARDANDO" ||
-    estado === "CONFERENCIA"
-  );
-}
-
 /** Só itens que ainda não começaram podem ser cancelados sem interromper execução. */
 export function podeCancelar(estado: EstadoTrabalho): boolean {
   return estado === "PENDENTE" || estado === "DISPONIVEL" || estado === "AGUARDANDO";

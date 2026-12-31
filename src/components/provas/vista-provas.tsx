@@ -29,6 +29,7 @@ import {
   type ParticipanteDaProva,
   type ProvaEspecifica,
 } from "@/domain/provas-especificas";
+import { comMaiuscula, contar } from "@/domain/texto";
 import { corpoAlteracao, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useAcaoUnicaComChave } from "@/lib/use-acao-unica";
@@ -66,16 +67,7 @@ interface Detalhe {
 }
 
 function rotuloDoDia(dia: string): string {
-  const nome = rotuloDiaSemana(dia);
-  return `${nome.charAt(0).toUpperCase()}${nome.slice(1)}, ${rotuloData(dia)}`;
-}
-
-function contarAlunos(quantidade: number): string {
-  return quantidade === 1 ? "1 aluno" : `${quantidade} alunos`;
-}
-
-function contarMarcados(quantidade: number, singular: string, plural: string): string {
-  return quantidade === 1 ? `1 ${singular}` : `${quantidade} ${plural}`;
+  return `${comMaiuscula(rotuloDiaSemana(dia))}, ${rotuloData(dia)}`;
 }
 
 function ResumoDaProva({
@@ -88,12 +80,12 @@ function ResumoDaProva({
   const pendentes = prova.total - prova.presentes - prova.ausentes;
   return (
     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-      <Selo rotulo={contarAlunos(prova.total)} />
+      <Selo rotulo={contar(prova.total, "aluno")} />
       {completo || prova.presentes > 0 ? (
-        <Selo tom="sucesso" rotulo={contarMarcados(prova.presentes, "presente", "presentes")} />
+        <Selo tom="sucesso" rotulo={contar(prova.presentes, "presente")} />
       ) : null}
       {completo || prova.ausentes > 0 ? (
-        <Selo tom="perigo" rotulo={contarMarcados(prova.ausentes, "ausente", "ausentes")} />
+        <Selo tom="perigo" rotulo={contar(prova.ausentes, "ausente")} />
       ) : null}
       {completo || (pendentes > 0 && prova.total > 0) ? (
         <Selo tom="atencao" rotulo={`${pendentes} sem registro`} />
@@ -235,7 +227,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, modo = "opera
         );
         if (abertaIdRef.current !== provaId) return;
         setDetalhe(dados);
-        avisarSucesso("Presenças registradas.", `${contarAlunos(marcas.length)} nesta parada.`);
+        avisarSucesso("Presenças registradas.", `${contar(marcas.length, "aluno")} nesta parada.`);
       } catch (excecao) {
         if (abertaIdRef.current === provaId) {
           avisarErro(excecao, { contexto: "Não foi possível salvar a frequência." });
@@ -261,7 +253,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, modo = "opera
         setDetalhe(dados);
         avisarSucesso(
           "Presenças registradas.",
-          `${contarAlunos(marcas.length)} marcados como presentes.`,
+          `${contar(marcas.length, "aluno")} marcados como presentes.`,
         );
       } catch (excecao) {
         if (abertaIdRef.current === provaId) {
@@ -303,7 +295,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, modo = "opera
         "Local atualizado.",
         locais.length === 1
           ? "O local do aluno foi gravado."
-          : `Local gravado para ${contarAlunos(locais.length)}.`,
+          : `Local gravado para ${contar(locais.length, "aluno")}.`,
       );
     } catch (excecao) {
       if (abertaIdRef.current === provaId) {
@@ -321,7 +313,10 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, modo = "opera
       );
       setDetalhe(dados);
       setDialogo(null);
-      avisarSucesso("Alunos da prova atualizados.", `${contarAlunos(dados.prova.total)} na prova.`);
+      avisarSucesso(
+        "Alunos da prova atualizados.",
+        `${contar(dados.prova.total, "aluno")} na prova.`,
+      );
     } catch (excecao) {
       avisarErro(excecao, { contexto: "Não foi possível salvar os alunos da prova." });
     }
@@ -613,10 +608,8 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, modo = "opera
                     : gruposDeLocal.filter((grupo) => grupo.chave === filtroAtivo)
                   ).map((grupo) => (
                     <Typography key={grupo.chave || "sem-local"} component="li" variant="body2">
-                      {grupo.local ?? "Sem local"}:{" "}
-                      {contarMarcados(grupo.presentes, "presente", "presentes")},{" "}
-                      {contarMarcados(grupo.ausentes, "ausente", "ausentes")}, {grupo.pendentes} sem
-                      registro
+                      {grupo.local ?? "Sem local"}: {contar(grupo.presentes, "presente")},{" "}
+                      {contar(grupo.ausentes, "ausente")}, {grupo.pendentes} sem registro
                     </Typography>
                   ))}
                 </Box>

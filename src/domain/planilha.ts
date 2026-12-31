@@ -14,7 +14,6 @@ import {
 
 export const FRASE_MODO_COMPLETO = "EDITAR PLANILHA";
 export const DURACOES_MODO_COMPLETO = [5, 15, 30, 60] as const;
-export type DuracaoModoCompleto = (typeof DURACOES_MODO_COMPLETO)[number];
 
 /** Falha de rede pode ter aplicado parte do plano; recusa explícita não. */
 export function resultadoDeFalha(recusado: boolean): "FALHA" | "PARCIAL" {
@@ -61,18 +60,6 @@ export function rotuloInstante(instanteIso: string | null | undefined, fuso: str
   } catch {
     return rotuloData(data.toISOString().slice(0, 10));
   }
-}
-
-/** Selo do cartão: a data em que o envio mais recente aconteceu, não o período. */
-export function rotuloUltimoEnvio(
-  sincronizacoes: readonly { criadoEm: string }[],
-  fuso: string,
-): string {
-  const recente = sincronizacoes.reduce<string | null>(
-    (maior, item) => (maior === null || item.criadoEm > maior ? item.criadoEm : maior),
-    null,
-  );
-  return recente ? `Último envio em ${rotuloInstante(recente, fuso)}` : "Sem envios";
 }
 
 /** Hash estável e curto o bastante para assinatura de esquema e de plano. */
@@ -226,14 +213,6 @@ export interface AbaEsquema {
   ultimaLinhaDados: number;
   ultimaColunaDados: number;
   assinatura: string;
-}
-
-export interface PlanilhaEsquema {
-  nome: string;
-  url: string;
-  fuso: string;
-  versao: number;
-  abas: AbaEsquema[];
 }
 
 /** Leitura bruta de uma aba da planilha. */
@@ -581,17 +560,6 @@ export function colunasDoIntervalo(intervalo: string): number[] {
 /** Assinatura de uma aba: nome, cabeçalho e mesclagens. Igual à do script. */
 export function assinarAba(nome: string, cabecalho: string[], mesclagens: string[]): string {
   return hashTexto(JSON.stringify([nome, cabecalho.map(textoLimpo), mesclagens.slice().sort()]));
-}
-
-/** Assinatura da planilha inteira, usada para detectar deriva de esquema. */
-export function assinarEsquema(abas: AbaEsquema[]): string {
-  return hashTexto(
-    JSON.stringify(
-      abas
-        .map((aba) => [aba.nome, aba.cabecalho, aba.colunas.map((coluna) => coluna.rotulo)])
-        .sort((a, b) => String(a[0]).localeCompare(String(b[0]), "pt-BR")),
-    ),
-  );
 }
 
 // ------------------------------------------------------------------ plano

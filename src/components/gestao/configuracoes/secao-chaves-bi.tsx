@@ -11,6 +11,7 @@ import Typography from "@mui/material/Typography";
 import type { Serie, Turma } from "@/domain/frequencia";
 import type { ChaveBiDesejada } from "@/domain/configuracoes";
 import { RECURSOS_BI, ROTULOS_RECURSOS_BI, type EscopoBi } from "@/domain/bi";
+import { contar } from "@/domain/texto";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
@@ -51,15 +52,11 @@ function rotuloDia(valor: string) {
   return valor ? valor.split("-").reverse().join("/") : "Sem prazo";
 }
 
-function contar(quantidade: number, singular: string, plural: string) {
-  return `${quantidade} ${quantidade === 1 ? singular : plural}`;
-}
-
 function resumoDoEscopo(escopo: EscopoBi) {
   return [
-    escopo.series?.length ? contar(escopo.series.length, "série", "séries") : "Todas as séries",
-    escopo.turmas?.length ? contar(escopo.turmas.length, "turma", "turmas") : "Todas as turmas",
-    escopo.recursos?.length ? contar(escopo.recursos.length, "base", "bases") : "Todas as bases",
+    escopo.series?.length ? contar(escopo.series.length, "série") : "Todas as séries",
+    escopo.turmas?.length ? contar(escopo.turmas.length, "turma") : "Todas as turmas",
+    escopo.recursos?.length ? contar(escopo.recursos.length, "base") : "Todas as bases",
   ].join(" · ");
 }
 
@@ -220,7 +217,7 @@ export default function SecaoChavesBi({
       id="config-chaves-bi"
       titulo="FrequenciBI"
       descricao="A criação, a substituição e a revogação de chaves entram no rascunho. Salvar exige a senha do administrador."
-      resumo={<Selo>{contar(ativas, "ativa", "ativas")}</Selo>}
+      resumo={<Selo>{contar(ativas, "ativa")}</Selo>}
     >
       <Stack spacing={2}>
         <Box

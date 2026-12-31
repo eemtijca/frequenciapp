@@ -2,7 +2,7 @@
 
 // Envio com prévia por aba e mês, processado em sequência com resultado individual.
 // Divergências e remoções dependem do modo completo.
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -14,10 +14,12 @@ import Radio from "@mui/material/Radio";
 import RadioGroup from "@mui/material/RadioGroup";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import { contar } from "@/domain/texto";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
+import { useOnline } from "@/lib/use-online";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
@@ -101,10 +103,6 @@ function diaCurto(dia: string): string {
   return `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
 }
 
-function plural(valor: number, singular: string, pluralTexto: string): string {
-  return `${valor} ${valor === 1 ? singular : pluralTexto}`;
-}
-
 /** Até três dias por extenso; acima disso, o intervalo e a quantidade. */
 function resumirDias(dias: string[]): string {
   const primeiro = dias[0];
@@ -120,47 +118,32 @@ function chipsDoPlano(item: PlanoResumo, modoCompleto: boolean): string[] {
   const chips = [
     r.preencher > 0 ? `${r.preencher} a preencher` : "",
     item.dias.length > 0 ? `Dias ${resumirDias(item.dias)}` : "",
-    r.novasColunas > 0 ? plural(r.novasColunas, "coluna nova", "colunas novas") : "",
-    r.novosAlunos > 0 ? plural(r.novosAlunos, "aluno novo", "alunos novos") : "",
-    r.sinalizar > 0 ? plural(r.sinalizar, "situação de aluno", "situações de aluno") : "",
+    r.novasColunas > 0 ? contar(r.novasColunas, "coluna nova", "colunas novas") : "",
+    r.novosAlunos > 0 ? contar(r.novosAlunos, "aluno novo", "alunos novos") : "",
+    r.sinalizar > 0 ? contar(r.sinalizar, "situação de aluno", "situações de aluno") : "",
     r.vincular > 0
       ? `${r.vincular} ${r.vincular === 1 ? "linha ganha" : "linhas ganham"} o código do aluno`
       : "",
-    modoCompleto && r.substituir > 0 ? plural(r.substituir, "substituição", "substituições") : "",
+    modoCompleto && r.substituir > 0 ? contar(r.substituir, "substituição", "substituições") : "",
     modoCompleto && (r.removerLinhas > 0 || r.removerColunas > 0)
       ? `Excluir: ${[
-          r.removerLinhas > 0 ? plural(r.removerLinhas, "linha", "linhas") : "",
-          r.removerColunas > 0 ? plural(r.removerColunas, "coluna", "colunas") : "",
+          r.removerLinhas > 0 ? contar(r.removerLinhas, "linha", "linhas") : "",
+          r.removerColunas > 0 ? contar(r.removerColunas, "coluna", "colunas") : "",
         ]
           .filter(Boolean)
           .join(" e ")}`
       : "",
     (r.jaPresentes ?? 0) > 0
-      ? plural(r.jaPresentes ?? 0, "célula já estava na planilha", "células já estavam na planilha")
+      ? contar(r.jaPresentes ?? 0, "célula já estava na planilha", "células já estavam na planilha")
       : "",
     r.puladasOcupadas > 0
-      ? plural(r.puladasOcupadas, "divergência não sobrescrita", "divergências não sobrescritas")
+      ? contar(r.puladasOcupadas, "divergência não sobrescrita", "divergências não sobrescritas")
       : "",
     r.puladasFormula > 0
-      ? plural(r.puladasFormula, "fórmula protegida", "fórmulas protegidas")
+      ? contar(r.puladasFormula, "fórmula protegida", "fórmulas protegidas")
       : "",
   ];
   return chips.filter(Boolean);
-}
-
-function useOnline(): boolean {
-  return useSyncExternalStore(
-    (ouvinte) => {
-      window.addEventListener("online", ouvinte);
-      window.addEventListener("offline", ouvinte);
-      return () => {
-        window.removeEventListener("online", ouvinte);
-        window.removeEventListener("offline", ouvinte);
-      };
-    },
-    () => navigator.onLine,
-    () => true,
-  );
 }
 
 export default function DialogoEnvio({

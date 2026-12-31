@@ -2,7 +2,6 @@
 // ao meio-dia local, sem passar por UTC nem deslocar a data em fusos negativos.
 
 const FORMATO_DIA = /^(\d{4})-(\d{2})-(\d{2})$/;
-const FORMATO_MES = /^(\d{4})-(\d{2})$/;
 
 function doisDigitos(valor: number): string {
   return String(valor).padStart(2, "0");
@@ -38,25 +37,4 @@ export function deDiaCivil(dia: string): Date | null {
     return null;
   }
   return data;
-}
-
-/** Formata um dia civil como DD/MM/AAAA; inválido devolve string vazia. */
-export function formatarDiaCivil(dia: string): string {
-  const data = deDiaCivil(dia);
-  if (!data) return "";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(data);
-}
-
-/** Formata um mês civil AAAA-MM como MM/AAAA; inválido devolve string vazia. */
-export function formatarMesCivil(mes: string): string {
-  const partes = FORMATO_MES.exec(mes);
-  if (!partes) return "";
-  const [, ano = "", numero = ""] = partes;
-  const mesNumero = Number(numero);
-  if (mesNumero < 1 || mesNumero > 12) return "";
-  return `${doisDigitos(mesNumero)}/${ano}`;
 }

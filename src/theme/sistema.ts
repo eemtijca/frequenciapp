@@ -76,8 +76,6 @@ export const tipo = {
   monoMedio: estiloTipo(FAMILIA_MONO, 13, 18, 0, 500),
 } as const;
 
-export type PapelTipo = keyof typeof tipo;
-
 /** Grade de 4 px: gutters xs a xl, seção e margem de página. */
 export const espaco = {
   xs: "4px",
@@ -156,10 +154,4 @@ export const faixa = {
   md: "@media (min-width:768px)",
   lg: "@media (min-width:1024px)",
   xl: "@media (min-width:1280px)",
-} as const;
-
-/** Larguras máximas do conteúdo: leitura ampla (6xl) e configuração (5xl). */
-export const larguraConteudo = {
-  ampla: "1152px",
-  configuracao: "1024px",
 } as const;

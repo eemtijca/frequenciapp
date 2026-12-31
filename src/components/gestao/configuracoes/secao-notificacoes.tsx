@@ -18,6 +18,7 @@ import {
   type ConfiguracaoNotificacoes,
   type TipoDeAviso,
 } from "@/domain/notificacoes";
+import { contar } from "@/domain/texto";
 import { Simbolo, iconeSimbolo, type ComponenteSimbolo } from "../../ui/mui/simbolo";
 
 const CAMPOS = [
@@ -85,7 +86,7 @@ export default function SecaoNotificacoes({
       id="notificacoes"
       titulo="Notificações"
       descricao="Defina quais avisos a escola oferece e quando são enviados. As mudanças entram no rascunho."
-      resumo={<Selo>{`${ativos} ${ativos === 1 ? "aviso ativo" : "avisos ativos"}`}</Selo>}
+      resumo={<Selo>{contar(ativos, "aviso ativo", "avisos ativos")}</Selo>}
     >
       <Stack divider={<Divider />} spacing={2} useFlexGap>
         {CAMPOS.map(({ tipo, titulo, rotulo, destinatarios, icone }) => (

@@ -127,21 +127,3 @@ export async function aplicarJustificativaEmChamadasSalvas(
     await auditar(tx, autorId, "parcial.aplicarJustificativa", `frequencia:${chamada.id}`);
   }
 }
-
-/** Destinos existentes para atualizar a fila após a confirmação da justificativa. */
-export async function chamadasDaJustificativa(alunoId: string, dias: string[]) {
-  const chamadas = await banco().frequencia.findMany({
-    where: {
-      dia: { in: dias.map((d) => new Date(`${d}T12:00:00Z`)) },
-      alunos: { some: { alunoId } },
-    },
-    select: { dia: true, turmaId: true },
-    orderBy: ORDEM_BASE_CHAMADA,
-  });
-  const porDia = new Map<string, { dia: string; turmaId: string }>();
-  for (const c of chamadas) {
-    const dia = c.dia.toISOString().slice(0, 10);
-    if (!porDia.has(dia)) porDia.set(dia, { dia, turmaId: c.turmaId });
-  }
-  return [...porDia.values()];
-}

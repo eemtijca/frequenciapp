@@ -24,6 +24,7 @@ import {
   type PlanoSemanal,
   type RascunhoSemanal,
 } from "@/domain/gerador-horarios/plano";
+import { contar } from "@/domain/texto";
 import { ErroApi } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import DialogoDownload from "@/components/conta/dialogo-download";
@@ -31,7 +32,7 @@ import { calcularGrade } from "@/lib/geracao-horarios";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { Cargas } from "./cargas";
 import { DialogoPublicacao } from "./dialogo-publicacao";
-import { quantidade, type EditorPlano } from "./elementos";
+import type { EditorPlano } from "./elementos";
 import { Grade } from "./grade";
 import { Professores } from "./professores";
 import { Semana } from "./semana";
@@ -157,10 +158,10 @@ export default function VistaGeradorHorarios(props: Props) {
       const indisponiveis =
         alteracoes.dias || alteracoes.tempos ? bloqueios(plano) - bloqueios(novo) : 0;
       const efeitos = [
-        cargas > 0 && quantidade(cargas, "carga", "cargas"),
-        retiradas > 0 && quantidade(retiradas, "aula da grade", "aulas da grade"),
-        fixas > 0 && `incluindo ${quantidade(fixas, "aula fixa", "aulas fixas")}`,
-        indisponiveis > 0 && quantidade(indisponiveis, "bloqueio", "bloqueios"),
+        cargas > 0 && contar(cargas, "carga"),
+        retiradas > 0 && contar(retiradas, "aula da grade", "aulas da grade"),
+        fixas > 0 && `incluindo ${contar(fixas, "aula fixa", "aulas fixas")}`,
+        indisponiveis > 0 && contar(indisponiveis, "bloqueio"),
       ].filter(Boolean);
       if (remocao || efeitos.length) {
         const texto = remocao ? `Remover ${remocao}?` : "Aplicar a alteração?";
@@ -299,7 +300,7 @@ export default function VistaGeradorHorarios(props: Props) {
             </Stack>
             <Typography variant="body2" sx={{ mt: 1 }} aria-live="polite">
               {total > 0
-                ? `${quantidade(numeroTurmas, "turma", "turmas")} · ${quantidade(plano.professores.length, "professor", "professores")} · ${plano.aulas.length} de ${quantidade(total, "aula", "aulas")}`
+                ? `${contar(numeroTurmas, "turma")} · ${contar(plano.professores.length, "professor", "professores")} · ${plano.aulas.length} de ${contar(total, "aula")}`
                 : plano.professores.length
                   ? "Defina quantas aulas cada professor dará por turma."
                   : "Confira a semana e adicione os professores para começar."}

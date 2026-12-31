@@ -16,6 +16,7 @@ import { SeletorAno } from "@/components/ui/mui/seletor-ano";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { textoBi, type DadosBi, type FiltrosBi } from "@/domain/bi-analise";
 import { periodoRapidoBi, PERIODOS_RAPIDOS_BI, type PeriodoRapidoBi } from "@/domain/bi-periodos";
+import { rotuloData } from "@/domain/frequencia";
 import { periodoBi } from "@/lib/bi-visualizacao";
 const PERIODOS: Record<PeriodoRapidoBi, string> = {
   hoje: "Hoje",
@@ -32,10 +33,6 @@ const CAMPOS_ADICIONAIS = [
   "busca",
 ] as const;
 
-function dataBr(valor: string): string {
-  const [ano, mes, dia] = valor.split("-");
-  return dia && mes && ano ? `${dia}/${mes}/${ano}` : valor;
-}
 export function SeletorFiltrosBi({
   filtros,
   onAlterar,
@@ -174,7 +171,7 @@ export function SeletorFiltrosBi({
                   modo="dia"
                   valor={inicio}
                   max={fim || `${ano}-12-31`}
-                  rotulo={dataBr(inicio)}
+                  rotulo={rotuloData(inicio)}
                   rotuloAcessivel="Início da análise"
                   focoAoOcultarGatilho={focoAoOcultarGatilho}
                   onValor={setInicio}
@@ -189,7 +186,7 @@ export function SeletorFiltrosBi({
                   valor={fim}
                   min={inicio}
                   max={`${ano}-12-31`}
-                  rotulo={dataBr(fim)}
+                  rotulo={rotuloData(fim)}
                   rotuloAcessivel="Fim da análise"
                   focoAoOcultarGatilho={focoAoOcultarGatilho}
                   onValor={setFim}

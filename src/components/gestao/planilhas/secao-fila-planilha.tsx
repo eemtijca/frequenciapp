@@ -14,6 +14,7 @@ import type {
   ResumoDoProcessamento,
   TipoItemFila,
 } from "@/domain/fila-planilha";
+import { contar } from "@/domain/texto";
 import { corpoJson, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useAcoesPorChave } from "@/lib/use-acao-unica";
@@ -71,9 +72,7 @@ function partesDoItem(item: ItemDaFila): string[] {
     ROTULO_TIPO[item.tipo],
     rotuloData(item.dia),
     item.turmaRotulo ?? "",
-    item.tentativas > 0
-      ? `${item.tentativas} ${item.tentativas === 1 ? "tentativa" : "tentativas"}`
-      : "",
+    item.tentativas > 0 ? contar(item.tentativas, "tentativa") : "",
     item.resultado ? (ROTULO_RESULTADO[item.resultado] ?? item.resultado) : "",
     item.falhaPreparo ? `Preparo: ${item.falhaPreparo}` : "",
     item.estado === "AGUARDANDO" && item.proximaTentativaEm
@@ -134,7 +133,7 @@ export default function SecaoFilaPlanilha() {
         else
           avisarSucesso(
             "Fila processada.",
-            `${resumo.processados} ${resumo.processados === 1 ? "envio processado" : "envios processados"}.`,
+            `${contar(resumo.processados, "envio processado", "envios processados")}.`,
           );
         carregar();
       } catch (excecao) {

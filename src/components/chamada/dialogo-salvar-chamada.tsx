@@ -11,6 +11,7 @@ import { Campo } from "@/components/ui/mui/campo";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { cor, raio, tabular, tipo } from "@/theme/sistema";
+import { contar } from "@/domain/texto";
 
 interface Props {
   aberto: boolean;
@@ -83,7 +84,7 @@ export function DialogoSalvarChamada({
     >
       <Box component="strong" sx={{ ...tipo.rotuloGrande, ...tabular }}>
         {faltas.length > 0
-          ? `${faltas.length} ${faltas.length === 1 ? "falta" : "faltas"} em ${total} ${total === 1 ? "aluno" : "alunos"}`
+          ? `${contar(faltas.length, "falta")} em ${contar(total, "aluno")}`
           : `Ninguém faltou. ${total === 1 ? "O aluno fica como presente." : `Os ${total} alunos ficam como presentes.`}`}
       </Box>
       {faltas.length > 0 && (

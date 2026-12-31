@@ -15,6 +15,7 @@ import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 import { rotuloInstante, type AbaEsquema } from "@/domain/planilha";
 import { diasDoMes, rotuloData, rotuloMes } from "@/domain/frequencia";
 import { mesValido } from "@/domain/planilha-mensal";
+import { contar } from "@/domain/texto";
 import { Abas } from "@/components/ui/mui/abas";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
@@ -299,7 +300,7 @@ export default function IntegracaoPlanilha({
           return proximo;
         });
         avisarSucesso(
-          `${dados.abas.length} ${dados.abas.length === 1 ? "aba lida" : "abas lidas"}.`,
+          `${contar(dados.abas.length, "aba lida", "abas lidas")}.`,
           dados.problemas.length
             ? "Há abas que precisam de conferência."
             : "Confira o mapa de turmas antes de salvar.",

@@ -27,6 +27,7 @@ import {
   type PontoBi,
 } from "@/domain/bi-analise";
 import type { LinhaBi } from "@/domain/bi";
+import { contar } from "@/domain/texto";
 import { baixarBi, pngBi } from "@/lib/bi-exportacao";
 import { CORES_BI, formatarValorBi, paginaTabelaBi, rotularPontosBi } from "@/lib/bi-visualizacao";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
@@ -53,7 +54,6 @@ const ROTULOS_COLUNAS: Record<string, string> = {
   ReferenciaGrupo: "Referência do grupo",
 };
 const rotuloColunaBi = (coluna: string) => ROTULOS_COLUNAS[coluna] ?? coluna;
-const rotuloRegistros = (total: number) => `${total} ${total === 1 ? "registro" : "registros"}`;
 /** Completa a rolagem nativa quando o navegador deixa a célula focada parcialmente visível. */
 function revelarCelulaFocada({ currentTarget: janela, target }: FocusEvent<HTMLDivElement>) {
   if (!target.matches(":focus-visible") || janela.scrollWidth <= janela.clientWidth) return;
@@ -558,7 +558,7 @@ export function CartaoGrafico({
                 >
                   Página {atual + 1} de {Math.max(1, Math.ceil(linhasTabela.length / 50))}. Exibidos{" "}
                   {Math.min(50, Math.max(0, linhasTabela.length - atual * 50))} de{" "}
-                  {rotuloRegistros(linhasTabela.length)}.
+                  {contar(linhasTabela.length, "registro")}.
                   {linhasTabela.length > 50 && " O CSV inclui todos os registros filtrados."}
                 </Typography>
                 <Stack
@@ -580,7 +580,7 @@ export function CartaoGrafico({
                     Anterior
                   </Botao>
                   <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    {rotuloRegistros(linhasTabela.length)} | {atual + 1}/
+                    {contar(linhasTabela.length, "registro")} | {atual + 1}/
                     {Math.max(1, Math.ceil(linhasTabela.length / 50))}
                   </Typography>
                   <Botao

@@ -13,6 +13,7 @@ import Typography from "@mui/material/Typography";
 import type { Turma } from "@/domain/frequencia";
 import type { planejarParciais } from "@/domain/planilha-parcial";
 import { CABECALHO_PARCIAL } from "@/domain/planilha-parcial";
+import { rotuloData } from "@/domain/frequencia";
 import { pedir, corpoJson } from "@/lib/api-cliente";
 import { mensagemAmigavel, useAvisosDaSessao } from "@/lib/avisos";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
@@ -40,10 +41,6 @@ function valorDaLinha(
 
 function valorParaConferencia(valor: string): string {
   return valor || "Vazio";
-}
-
-function dataCurta(dia: string): string {
-  return dia.split("-").reverse().join("/");
 }
 
 interface Props {
@@ -180,7 +177,7 @@ export function DialogoEnviarParciais({
             modo="dia"
             valor={de}
             max={diaCorrente}
-            rotulo={dataCurta(de)}
+            rotulo={rotuloData(de)}
             rotuloAcessivel="Início do envio parcial"
             disabled={ocupado}
             onValor={(valor) => {
@@ -195,7 +192,7 @@ export function DialogoEnviarParciais({
             modo="dia"
             valor={ate}
             max={diaCorrente}
-            rotulo={dataCurta(ate)}
+            rotulo={rotuloData(ate)}
             rotuloAcessivel="Fim do envio parcial"
             disabled={ocupado}
             onValor={(valor) => {

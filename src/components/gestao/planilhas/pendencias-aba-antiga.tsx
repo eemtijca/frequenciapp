@@ -11,6 +11,7 @@ import {
   type PendenciaAntiga,
   type ResolucaoAntiga,
 } from "@/domain/planilha-legado";
+import { contar } from "@/domain/texto";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { Botao } from "@/components/ui/mui/botao";
 import { Selecionar } from "@/components/ui/mui/selecionar";
@@ -32,7 +33,7 @@ export function PendenciasAbaAntiga({
   const divergencias = pendencias.filter((item) => item.tipo === "frequencia");
   return (
     <Acordeao
-      titulo={`Resolver ${total === 1 ? "1 pendência" : `${total} pendências`}`}
+      titulo={`Resolver ${contar(total, "pendência")}`}
       nivelTitulo="h4"
       resumo={
         <Typography component="span" variant="body2" sx={{ color: "error" }}>

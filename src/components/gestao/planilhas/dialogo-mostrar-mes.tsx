@@ -15,6 +15,7 @@ import {
   type PreviaAntiga,
   type ResolucaoAntiga,
 } from "@/domain/planilha-legado";
+import { contar } from "@/domain/texto";
 import { PendenciasAbaAntiga } from "./pendencias-aba-antiga";
 import { IndiceChamadas } from "./indice-chamadas";
 import { corpoJson, pedir, ErroApi } from "@/lib/api-cliente";
@@ -403,10 +404,8 @@ export function DialogoMostrarMes({
                         ) : item.previa ? (
                           <>
                             <Typography variant="body2">
-                              {item.previa.preenchidas}{" "}
-                              {item.previa.preenchidas === 1 ? "marca a mover" : "marcas a mover"} ·{" "}
-                              {item.previa.conferidas}{" "}
-                              {item.previa.conferidas === 1 ? "já preservada" : "já preservadas"}
+                              {contar(item.previa.preenchidas, "marca a mover", "marcas a mover")} ·{" "}
+                              {contar(item.previa.conferidas, "já preservada")}
                             </Typography>
                             <Typography variant="caption" sx={{ color: "text.secondary" }}>
                               {item.previa.destinos.map((destino) => destino.aba).join(", ")}

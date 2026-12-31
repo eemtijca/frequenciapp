@@ -11,6 +11,7 @@ import { ChartsReferenceLine } from "@mui/x-charts/ChartsReferenceLine";
 import { LineChart } from "@mui/x-charts/LineChart";
 import { rotuloDataCurta } from "@/domain/frequencia";
 import type { EstatisticaSemana } from "@/domain/estatisticas-diretor";
+import { contar } from "@/domain/texto";
 import { escalaPercentual } from "@/components/graficos/estilo-graficos";
 
 interface Props {
@@ -31,7 +32,7 @@ const percentual = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFra
 function contarDias(valor: number | null): string {
   if (valor === null) return "";
   if (valor === 0) return "nenhum dia";
-  return `${valor} ${valor === 1 ? "dia" : "dias"}`;
+  return contar(valor, "dia");
 }
 
 export default function GraficoSemanas({ semanas, limiteRisco, separarJustificadas }: Props) {

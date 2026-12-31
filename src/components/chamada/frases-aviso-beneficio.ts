@@ -1,5 +1,6 @@
 // Resume o alerta mensal com percentual de frequência, faltas em aulas e margem até o limite.
 import type { AlertaFrequenciaBeneficio } from "@/domain/beneficios-frequencia";
+import { contar } from "@/domain/texto";
 
 /** Identifica a projeção mensal sem atribuir ao alerta a decisão sobre o benefício. */
 export const RODAPE_ALERTA_BENEFICIO = "Estimativa mensal. Não determina o pagamento do benefício.";
@@ -27,10 +28,6 @@ function comUmaCasa(valor: number): string {
   });
 }
 
-function aulas(valor: number): string {
-  return `${valor} ${valor === 1 ? "aula" : "aulas"}`;
-}
-
 /** Traduz a conta do benefício para as frases do painel da Chamada. */
 export function frasesDoAlerta(alerta: AlertaFrequenciaBeneficio): FrasesDoAlerta {
   const frequencia =
@@ -39,9 +36,9 @@ export function frasesDoAlerta(alerta: AlertaFrequenciaBeneficio): FrasesDoAlert
       : 0;
   const resto = alerta.limiteFaltas - alerta.aulasFaltadas;
   let margem: string;
-  if (resto > 0) margem = `${aulas(resto)} até o limite.`;
+  if (resto > 0) margem = `${contar(resto, "aula")} até o limite.`;
   else if (resto === 0) margem = "No limite de faltas.";
-  else margem = `${aulas(-resto)} acima do limite.`;
+  else margem = `${contar(-resto, "aula")} acima do limite.`;
   let justificadas: string | null = null;
   if (alerta.aulasJustificadas > 0) {
     const uma = alerta.aulasJustificadas === 1;
@@ -52,7 +49,7 @@ export function frasesDoAlerta(alerta: AlertaFrequenciaBeneficio): FrasesDoAlert
       : uma
         ? "desconsiderada"
         : "desconsideradas";
-    justificadas = `${aulas(alerta.aulasJustificadas)} ${uma ? "justificada" : "justificadas"} ${tratamento}.`;
+    justificadas = `${contar(alerta.aulasJustificadas, "aula")} ${uma ? "justificada" : "justificadas"} ${tratamento}.`;
   }
   return {
     faltas: `Faltas: ${alerta.aulasFaltadas}/${alerta.horasLetivas} aulas · Limite: ${alerta.limiteFaltas}.`,

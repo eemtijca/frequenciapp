@@ -6,6 +6,7 @@ import { comTransacao } from "@/infra/transacoes";
 import { auditar } from "@/infra/auditoria";
 import { ErroHttp } from "@/infra/erros";
 import type { Serie } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 
 const nomeSerie = z
   .string()
@@ -94,7 +95,7 @@ export async function removerSerie(admin: { id: string }, id: string): Promise<v
   const turmas = await banco().turma.count({ where: { serieId: id } });
   if (turmas > 0) {
     throw new ErroHttp(
-      `Esta série tem ${turmas} ${turmas === 1 ? "turma" : "turmas"}. Exclua ou mova as turmas antes.`,
+      `Esta série tem ${contar(turmas, "turma")}. Exclua ou mova as turmas antes.`,
       409,
     );
   }

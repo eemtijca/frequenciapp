@@ -191,14 +191,6 @@ export function camposJustificativaSaida(
   };
 }
 
-/** Valida um código no catálogo informado. */
-export function ehJustificativaValida(
-  codigo: string,
-  catalogo: readonly Justificativa[] = JUSTIFICATIVAS_PADRAO,
-): boolean {
-  return catalogo.some((item) => item.codigo === codigo);
-}
-
 /** Rótulo de um momento de saída, com o código como reserva. */
 export function rotuloMomento(codigo: string): string {
   return MOMENTOS_SAIDA.find((item) => item.codigo === codigo)?.rotulo ?? codigo;
@@ -693,8 +685,7 @@ export function rotuloDataCurta(dia: string): string {
  * lido como instante é meia-noite UTC e sairia 31/08 em fuso negativo.
  */
 export function rotuloData(dia: string): string {
-  const [ano = "", mes = "", numero = ""] = dia.split("-");
-  return `${numero}/${mes}/${ano}`;
+  return dia.split("-").reverse().join("/");
 }
 
 /** Dia civil deslocado em dias, sem depender do fuso do processo. */

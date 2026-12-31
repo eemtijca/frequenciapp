@@ -17,11 +17,6 @@ import { Simbolo } from "../ui/mui/simbolo";
 
 type IconeResumo = ElementType;
 
-/** Contagem com o termo no singular só para uma unidade ("1 saída", "2 saídas"). */
-export function rotuloContagem(quantidade: number, singular: string, plural: string): string {
-  return `${quantidade} ${quantidade === 1 ? singular : plural}`;
-}
-
 export function CabecalhoResumo({
   dias,
   domingo,
@@ -340,88 +335,6 @@ export function CartaoDia({
         </Box>
       )}
     </Card>
-  );
-}
-
-export function BarrasDia({
-  dias,
-  unidade,
-  titulo,
-}: {
-  dias: { dia: string; rotulo: string; valor: number }[];
-  unidade: [singular: string, plural: string];
-  titulo: string;
-}) {
-  const maior = Math.max(1, ...dias.map((item) => item.valor));
-  const total = dias.reduce((soma, item) => soma + item.valor, 0);
-  const resumo = dias
-    .map((item) => `${item.rotulo}: ${item.valor} ${item.valor === 1 ? unidade[0] : unidade[1]}`)
-    .join("; ");
-  return (
-    <Box component="figure" sx={{ display: "flex", flexDirection: "column", gap: 1, m: 0 }}>
-      <Typography component="figcaption" variant="caption" sx={{ color: "text.secondary" }}>
-        {titulo}: {total} {total === 1 ? unidade[0] : unidade[1]} na semana
-      </Typography>
-      <Box
-        component="ul"
-        role="img"
-        aria-label={`${titulo}. ${resumo}.`}
-        sx={{
-          display: "grid",
-          gridTemplateColumns: { xs: "repeat(3, minmax(0, 1fr))", sm: "repeat(6, minmax(0, 1fr))" },
-          gap: 1,
-          listStyle: "none",
-          m: 0,
-          p: 0,
-        }}
-      >
-        {dias.map((item) => (
-          <Box
-            component="li"
-            key={item.dia}
-            sx={{
-              display: "flex",
-              minWidth: 0,
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 0.5,
-            }}
-          >
-            <Box
-              sx={(theme) => ({
-                display: "flex",
-                width: "100%",
-                height: 96,
-                alignItems: "flex-end",
-                overflow: "hidden",
-                borderRadius: 1.5,
-                backgroundColor: theme.vars.palette.action.hover,
-              })}
-            >
-              <Box
-                aria-hidden="true"
-                sx={(theme) => ({
-                  width: "100%",
-                  height: `${Math.max(4, (item.valor / maior) * 100)}%`,
-                  borderTopLeftRadius: 6,
-                  borderTopRightRadius: 6,
-                  backgroundColor: theme.vars.palette.primary.main,
-                })}
-              />
-            </Box>
-            <Typography variant="caption" sx={{ color: "text.secondary", fontSize: 11 }}>
-              {item.rotulo}
-            </Typography>
-            <Typography
-              variant="caption"
-              sx={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
-            >
-              {item.valor}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
-    </Box>
   );
 }
 

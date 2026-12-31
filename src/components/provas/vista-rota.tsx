@@ -23,6 +23,7 @@ import {
   type TrechoDesenhado,
   type TrechoMedido,
 } from "@/domain/rota-da-prova";
+import { contar } from "@/domain/texto";
 import { corpoAlteracao, pedir } from "@/lib/api-cliente";
 import {
   ErroDeLocalizacao,
@@ -567,7 +568,7 @@ export function VistaRota({
                 {parada.ordem}. {parada.local}
               </Typography>
               <Typography variant="body2">
-                {parada.alunos.length === 1 ? "1 aluno" : `${parada.alunos.length} alunos`}
+                {contar(parada.alunos.length, "aluno")}
                 {chegada ? `. Até aqui: ${medida(chegada)}` : ""}
                 {deixada ? ". Deixados" : ""}
               </Typography>
@@ -635,8 +636,7 @@ export function VistaRota({
           {grupos.semCoordenada.map((grupo) => (
             <Stack key={grupo.chave} spacing={0.5}>
               <Typography variant="body2">
-                {grupo.local ?? "Sem local"}:{" "}
-                {grupo.alunos.length === 1 ? "1 aluno" : `${grupo.alunos.length} alunos`} (
+                {grupo.local ?? "Sem local"}: {contar(grupo.alunos.length, "aluno")} (
                 {grupo.alunos.map((aluno) => aluno.nome).join(", ")})
               </Typography>
               {podeGravar ? (

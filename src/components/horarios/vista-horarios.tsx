@@ -25,6 +25,7 @@ import type { Theme } from "@mui/material/styles";
 import { ehHoraValida, type Horario, type Turma } from "@/domain/frequencia";
 import {
   DIAS_DA_SEMANA,
+  rotuloDiaDaSemana,
   sequenciaDoDia,
   turnoDoHorario,
   type ItemDoDia,
@@ -81,11 +82,6 @@ interface Props {
 function diaDaSemana(dia: string): number {
   const valor = new Date(`${dia}T12:00:00Z`).getUTCDay();
   return Number.isNaN(valor) ? 1 : valor || 7;
-}
-
-function rotuloDia(valor: number): string {
-  const rotulo = DIAS_DA_SEMANA.find((dia) => dia.valor === valor)?.rotulo ?? "dia";
-  return rotulo.charAt(0).toUpperCase() + rotulo.slice(1);
 }
 
 function nomeDisciplina(aula: Horario, dia: number): string {
@@ -166,16 +162,20 @@ function OrdemAlmocoDoDiaCartao({ dias, dia, turmas, turmaSelecionada }: PropsOr
   return (
     <Cartao
       component="section"
-      aria-label={`Ordem do almoço de ${rotuloDia(dia)}`}
+      aria-label={`Ordem do almoço de ${rotuloDiaDaSemana(dia)}`}
       sx={{ padding: 0, overflow: "hidden" }}
     >
       <Box sx={ESTILO_CABECALHO_CARTAO}>
         <Simbolo nome="restaurant" tamanho={18} />
         <Typography component="h2" variant="subtitle2">
-          Ordem do almoço · {rotuloDia(dia)}
+          Ordem do almoço · {rotuloDiaDaSemana(dia)}
         </Typography>
       </Box>
-      <List component="ol" aria-label={`Ordem do almoço de ${rotuloDia(dia)}`} disablePadding>
+      <List
+        component="ol"
+        aria-label={`Ordem do almoço de ${rotuloDiaDaSemana(dia)}`}
+        disablePadding
+      >
         {itens.map((item) => {
           const selecionada = item.turmaId === turmaSelecionada;
           return (
@@ -278,7 +278,7 @@ function AulasDoDia({
   return (
     <List
       component="ol"
-      aria-label={`Aulas de ${rotuloDia(dia)}${turno ? ` · ${turno}` : ""}`}
+      aria-label={`Aulas de ${rotuloDiaDaSemana(dia)}${turno ? ` · ${turno}` : ""}`}
       disablePadding
       sx={{
         // Sobrescreve o padding do MuiList também com disablePadding; o recuo fica nas aulas.
@@ -369,7 +369,7 @@ function AulasDoDia({
               {editavel ? (
                 <BotaoIcone
                   variante="texto"
-                  rotulo={`Editar ${aula.ordem}ª aula de ${rotuloDia(dia)}`}
+                  rotulo={`Editar ${aula.ordem}ª aula de ${rotuloDiaDaSemana(dia)}`}
                   aria-expanded={aulaEmEdicao === aula.id}
                   disabled={bloqueado}
                   icone={<Simbolo nome="edit" />}
@@ -427,7 +427,7 @@ function TurnosDoDia({
     return (
       <Cartao
         component="section"
-        aria-label={`Aulas de ${rotuloDia(dia)} · ${nome}`}
+        aria-label={`Aulas de ${rotuloDiaDaSemana(dia)} · ${nome}`}
         sx={{
           // Completa os 16 px já usados na grade diária; Abas fornece os primeiros 12 px.
           mt: 0.5,
@@ -437,7 +437,7 @@ function TurnosDoDia({
       >
         <Box sx={ESTILO_CABECALHO_CARTAO}>
           <Typography component="h2" variant="subtitle2">
-            {rotuloDia(dia)}
+            {rotuloDiaDaSemana(dia)}
           </Typography>
         </Box>
         <AulasDoDia
@@ -690,7 +690,7 @@ export default function VistaHorarios({
       <EditorAula
         rascunho={rascunho}
         identificador={`${base}-${versao}-${rascunho.aulaId}`}
-        rotuloDia={rascunho.dia ? rotuloDia(rascunho.dia) : ""}
+        rotuloDia={rascunho.dia ? rotuloDiaDaSemana(rascunho.dia) : ""}
         ocupado={enviando}
         somenteLeitura={!contextoDisponivel}
         alterado={alterado}
@@ -728,7 +728,7 @@ export default function VistaHorarios({
           { valor: "0", rotulo: "Semana completa" },
           ...DIAS_DA_SEMANA.map((item) => ({
             valor: String(item.valor),
-            rotulo: rotuloDia(item.valor),
+            rotulo: rotuloDiaDaSemana(item.valor),
           })),
         ]}
         disabled={turmas.length === 0 || navegacaoBloqueada}
@@ -889,7 +889,7 @@ export default function VistaHorarios({
                     >
                       {item.abreviacao}
                       <Box component="span" sx={somenteLeitor}>
-                        : {rotuloDia(item.valor)}
+                        : {rotuloDiaDaSemana(item.valor)}
                       </Box>
                     </TableCell>
                   ))}
@@ -967,7 +967,7 @@ export default function VistaHorarios({
                                     .filter((dia) => aula.diasSemana.includes(dia.valor))
                                     .map((dia) => ({
                                       chave: `disciplina-${dia.valor}`,
-                                      rotulo: `Editar disciplina de ${rotuloDia(dia.valor)}`,
+                                      rotulo: `Editar disciplina de ${rotuloDiaDaSemana(dia.valor)}`,
                                       icone: "edit",
                                       executar: () => abrirEdicao(aula, dia.valor),
                                     })),
@@ -1022,12 +1022,12 @@ export default function VistaHorarios({
                 <Grid key={item.valor} size={{ xs: 12, sm: 6 }}>
                   <Cartao
                     component="section"
-                    aria-label={`Aulas de ${rotuloDia(item.valor)}`}
+                    aria-label={`Aulas de ${rotuloDiaDaSemana(item.valor)}`}
                     sx={{ padding: 0, overflow: "hidden" }}
                   >
                     <Box sx={ESTILO_CABECALHO_CARTAO}>
                       <Typography component="h2" variant="subtitle2">
-                        {rotuloDia(item.valor)}
+                        {rotuloDiaDaSemana(item.valor)}
                       </Typography>
                     </Box>
                     <AulasDoDia
@@ -1091,7 +1091,7 @@ export default function VistaHorarios({
               rascunho
                 ? [
                     `${rascunho.turmaRotulo}, ${rascunho.ordem}ª aula`,
-                    rascunho.dia && rotuloDia(rascunho.dia),
+                    rascunho.dia && rotuloDiaDaSemana(rascunho.dia),
                   ]
                     .filter(Boolean)
                     .join(", ")

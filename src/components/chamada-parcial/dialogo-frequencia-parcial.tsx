@@ -17,11 +17,12 @@ import {
   normalizarAulas,
 } from "@/domain/frequencia-parcial";
 import {
+  JUSTIFICATIVA_OUTROS,
   diasEntre,
   ehDiaValido,
   ehDomingo,
   horarioVigente,
-  JUSTIFICATIVA_OUTROS,
+  rotuloData,
 } from "@/domain/frequencia";
 import {
   bloqueioDoPeriodo,
@@ -29,6 +30,7 @@ import {
   type Feriado,
   type PeriodoLetivo,
 } from "@/domain/calendario-letivo";
+import { contar } from "@/domain/texto";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
@@ -96,10 +98,6 @@ interface Props {
   onFechar: () => void;
   onSalvar: () => void;
   onRecarregar: () => void;
-}
-
-function dataCurta(dia: string): string {
-  return dia.split("-").reverse().join("/");
 }
 
 export function DialogoFrequenciaParcial({
@@ -259,7 +257,7 @@ export function DialogoFrequenciaParcial({
       aberto={aberto}
       onFechar={fechar}
       titulo={titulo}
-      descricao={turma ? `${turma.rotulo} · ${dataCurta(dia)}` : dataCurta(dia)}
+      descricao={turma ? `${turma.rotulo} · ${rotuloData(dia)}` : rotuloData(dia)}
       acoes={acoes}
       telaCheiaNoCelular
     >
@@ -272,8 +270,8 @@ export function DialogoFrequenciaParcial({
             itens={[
               ["Aluno", alunoSelecionado?.nome],
               ["Turma", turma?.rotulo],
-              ["Dia", dataCurta(dia)],
-              ["Período", justificando && `${dataCurta(edicao.de)} a ${dataCurta(edicao.ate)}`],
+              ["Dia", rotuloData(dia)],
+              ["Período", justificando && `${rotuloData(edicao.de)} a ${rotuloData(edicao.ate)}`],
               ["Justificativa", justificando && justificativaSelecionada],
               ["Tipo", !justificando && tipoRotulo],
               ["Turno", edicao.tipo === "TURNO" && turnoRotulo],
@@ -363,7 +361,7 @@ export function DialogoFrequenciaParcial({
                     max={limite}
                     atual={hoje}
                     semDomingo
-                    rotulo={dataCurta(edicao.de || dia)}
+                    rotulo={rotuloData(edicao.de || dia)}
                     rotuloAcessivel="Data inicial da justificativa"
                     onValor={(de) =>
                       onEdicao({ ...edicao, de, ate: edicao.ate < de ? de : edicao.ate })
@@ -379,7 +377,7 @@ export function DialogoFrequenciaParcial({
                     max={limite}
                     atual={hoje}
                     semDomingo
-                    rotulo={dataCurta(edicao.ate || dia)}
+                    rotulo={rotuloData(edicao.ate || dia)}
                     rotuloAcessivel="Data final da justificativa"
                     onValor={(ate) => onEdicao({ ...edicao, ate })}
                     disabled={salvando || registro !== null}
@@ -410,7 +408,7 @@ export function DialogoFrequenciaParcial({
                 sx={{ color: "text.secondary" }}
               >
                 {intervaloValido
-                  ? `${dias.length} ${dias.length === 1 ? "dia incluído" : "dias incluídos"}. Domingos e feriados ficam fora.`
+                  ? `${contar(dias.length, "dia incluído", "dias incluídos")}. Domingos e feriados ficam fora.`
                   : "Escolha um período de até 31 dias, em ordem de data."}
               </Typography>
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -527,7 +525,7 @@ export function DialogoFrequenciaParcial({
               >
                 {edicao.aulas.length === 0
                   ? "Selecione as aulas em que houve presença."
-                  : `${edicao.aulas.length} ${edicao.aulas.length === 1 ? "aula selecionada" : "aulas selecionadas"}.`}
+                  : `${contar(edicao.aulas.length, "aula selecionada", "aulas selecionadas")}.`}
               </Typography>
             </Box>
           ) : (

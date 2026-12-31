@@ -172,10 +172,6 @@ async function contarRetratosBi(signal?: AbortSignal) {
   }
 }
 
-export async function expurgarBiNoLogout() {
-  await prepararExpurgoBiNoLogout()();
-}
-
 function abrirBanco(signal?: AbortSignal): Promise<IDBDatabase> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {

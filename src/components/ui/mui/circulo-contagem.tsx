@@ -4,16 +4,13 @@ import Avatar from "@mui/material/Avatar";
 import Stack from "@mui/material/Stack";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { numeraisTabulares } from "@/theme/tipografia";
+import { contar } from "@/domain/texto";
 
 export type TomCirculo = "falta" | "justificada" | "presente" | "saida" | "neutro";
 
 const TAMANHO_CONTAGEM = 32;
 const TAMANHO_VALOR = 28;
 const TAMANHO_FONTE = "0.6875rem";
-
-function legendaDe(valor: number, singular: string, plural: string): string {
-  return `${valor} ${valor === 1 ? singular : plural}`;
-}
 
 function coresDoTom(
   theme: Theme,
@@ -75,7 +72,7 @@ export interface CirculoContagemProps {
 
 /** Um valor dentro de um círculo, com a sigla visível e o nome por extenso no leitor. */
 export function CirculoContagem({ valor, sigla, tom, singular, plural }: CirculoContagemProps) {
-  const legenda = legendaDe(valor, singular, plural);
+  const legenda = contar(valor, singular, plural);
   // "3 F" cabe no círculo; "14 FJ" vira pílula da mesma altura, com folga nas bordas.
   const longo = `${valor} ${sigla}`.length > 3;
 
@@ -183,7 +180,7 @@ export function CirculosAcumulado({ faltas, justificadas, saidas }: CirculosAcum
 
 /** Frase do acumulado para o nome acessível da linha do aluno. */
 export function fraseAcumulado(faltas: number, justificadas: number): string {
-  return `Acumulado: ${legendaDe(faltas, "falta", "faltas")} e ${legendaDe(
+  return `Acumulado: ${contar(faltas, "falta")} e ${contar(
     justificadas,
     "falta justificada",
     "faltas justificadas",

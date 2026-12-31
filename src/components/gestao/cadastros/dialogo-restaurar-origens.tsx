@@ -8,6 +8,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { Aluno, Turma } from "@/domain/frequencia";
 import { alunosForaDaOrigem, resumoDaRestauracao } from "@/domain/restauracao-origens";
+import { contar } from "@/domain/texto";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { Selecionar } from "@/components/ui/mui/selecionar";
@@ -16,10 +17,6 @@ import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { Simbolo } from "../../ui/mui/simbolo";
-
-function contarAlunos(quantidade: number): string {
-  return quantidade === 1 ? "1 aluno" : `${quantidade} alunos`;
-}
 
 export default function DialogoRestaurarOrigens({
   turmas,
@@ -93,7 +90,7 @@ export default function DialogoRestaurarOrigens({
         return;
       }
       avisarSucesso(
-        `${contarAlunos(resultado.alunos)} de volta às turmas de origem.`,
+        `${contar(resultado.alunos, "aluno")} de volta às turmas de origem.`,
         "A chamada das turmas afetadas foi renumerada em ordem alfabética.",
       );
     } catch (erro) {
@@ -134,7 +131,7 @@ export default function DialogoRestaurarOrigens({
               disabled={!serie}
               onClick={() => void executar()}
             >
-              {serie ? `Restaurar ${contarAlunos(serie.movidos.length)}` : "Restaurar"}
+              {serie ? `Restaurar ${contar(serie.movidos.length, "aluno")}` : "Restaurar"}
             </Botao>
           </>
         }
@@ -149,7 +146,7 @@ export default function DialogoRestaurarOrigens({
                   disabled={executando}
                   opcoes={series.map((item) => ({
                     valor: item.id,
-                    rotulo: `${item.nome} (${contarAlunos(item.movidos.length)})`,
+                    rotulo: `${item.nome} (${contar(item.movidos.length, "aluno")})`,
                   }))}
                 />
               </Campo>
@@ -172,7 +169,7 @@ export default function DialogoRestaurarOrigens({
                   }}
                 >
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                    {rotulo(item.turmaId)}: {contarAlunos(item.quantidade)}
+                    {rotulo(item.turmaId)}: {contar(item.quantidade, "aluno")}
                   </Typography>
                   <Typography variant="caption" sx={{ color: "text.secondary" }}>
                     Voltam de {item.de.map(rotulo).join(", ")}

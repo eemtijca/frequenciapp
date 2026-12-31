@@ -3,7 +3,7 @@
 // Envio das saídas e das entradas para a planilha em um só passo: mês, prévia
 // obrigatória das duas abas, remoções marcadas no modo completo (saídas) e
 // confirmação. Nada é gravado sem revisão.
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -21,6 +21,8 @@ import { Botao } from "@/components/ui/mui/botao";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { Selo } from "@/components/ui/mui/selo";
 import { diasDoMes, rotuloMes } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
+import { useOnline } from "@/lib/use-online";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { Simbolo } from "../ui/mui/simbolo";
@@ -74,21 +76,6 @@ interface Props {
   onMes: (mes: string) => void;
   modoCompleto: boolean;
   aoConcluir: () => void;
-}
-
-function useOnline(): boolean {
-  return useSyncExternalStore(
-    (ouvinte) => {
-      window.addEventListener("online", ouvinte);
-      window.addEventListener("offline", ouvinte);
-      return () => {
-        window.removeEventListener("online", ouvinte);
-        window.removeEventListener("offline", ouvinte);
-      };
-    },
-    () => navigator.onLine,
-    () => true,
-  );
 }
 
 function IndicadorLeitura() {
@@ -220,9 +207,7 @@ export default function DialogoEnvioSaidas({
           const corrigidas = dados.contagens?.substituidas ?? simulacao.resumo.substituir;
           const removidas = dados.contagens?.removidasLinhas ?? simulacao.resumo.remover;
           feitos.push(
-            `Saídas: ${criadas} ${criadas === 1 ? "linha criada" : "linhas criadas"} · ${corrigidas} ${
-              corrigidas === 1 ? "corrigida" : "corrigidas"
-            } · ${removidas} ${removidas === 1 ? "removida" : "removidas"}`,
+            `Saídas: ${contar(criadas, "linha criada", "linhas criadas")} · ${contar(corrigidas, "corrigida")} · ${contar(removidas, "removida")}`,
           );
         } else {
           parcial = parcial || dados.resultado === "parcial";
@@ -243,7 +228,7 @@ export default function DialogoEnvioSaidas({
           corpoJson({ de, ate, planoHash: previaEntradas.planoHash }),
         );
         const criadas = dados.linhasCriadas ?? previaEntradas.novas;
-        feitos.push(`Entradas: ${criadas} ${criadas === 1 ? "linha criada" : "linhas criadas"}`);
+        feitos.push(`Entradas: ${contar(criadas, "linha criada", "linhas criadas")}`);
       } catch (excecao) {
         problemas.push(
           `Entradas: ${excecao instanceof ErroApi ? excecao.message : "não foi possível enviar."}`,
@@ -339,10 +324,8 @@ export default function DialogoEnvioSaidas({
                 <Selo rotulo={`Aba ${simulacao.aba}`} tom="sucesso" />
               </Box>
               <Typography variant="caption" component="p">
-                {simulacao.resumo.criar}{" "}
-                {simulacao.resumo.criar === 1 ? "linha nova" : "linhas novas"} ·{" "}
-                {simulacao.resumo.preencher}{" "}
-                {simulacao.resumo.preencher === 1 ? "célula a preencher" : "células a preencher"} ·{" "}
+                {contar(simulacao.resumo.criar, "linha nova", "linhas novas")} ·{" "}
+                {contar(simulacao.resumo.preencher, "célula a preencher", "células a preencher")} ·{" "}
                 {simulacao.resumo.puladasOcupadas} ocupadas ignoradas ·{" "}
                 {simulacao.resumo.puladasFormula} fórmulas protegidas
               </Typography>
@@ -398,10 +381,8 @@ export default function DialogoEnvioSaidas({
                 </Typography>
               ) : (
                 <Typography variant="caption" component="p">
-                  {previaEntradas.novas}{" "}
-                  {previaEntradas.novas === 1 ? "linha nova" : "linhas novas"} ·{" "}
-                  {previaEntradas.existentes}{" "}
-                  {previaEntradas.existentes === 1 ? "já está na planilha" : "já estão na planilha"}
+                  {contar(previaEntradas.novas, "linha nova", "linhas novas")} ·{" "}
+                  {contar(previaEntradas.existentes, "já está na planilha", "já estão na planilha")}
                 </Typography>
               )}
             </Stack>

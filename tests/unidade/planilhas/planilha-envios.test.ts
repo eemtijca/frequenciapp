@@ -1,7 +1,7 @@
-// Cartões das integrações com planilha: erro vigente por grupo, data do
-// último envio e datas sem horário, independentes do fuso do processo.
+// Cartões das integrações com planilha: erro vigente por grupo e datas sem
+// horário, independentes do fuso do processo.
 import { describe, expect, it } from "vitest";
-import { erroVigente, rotuloInstante, rotuloUltimoEnvio } from "@/domain/planilha";
+import { erroVigente, rotuloInstante } from "@/domain/planilha";
 import { rotuloData } from "@/domain/frequencia";
 
 type Resultado = "SUCESSO" | "FALHA" | "PARCIAL";
@@ -94,26 +94,10 @@ describe("datas dos cartões", () => {
     expect(rotuloData("2026-12-31")).toBe("31/12/2026");
   });
 
-  it("usa a data em que o envio aconteceu, não o início do período", () => {
-    const sincronizacoes = [
-      { de: "2026-09-01", ate: "2026-09-30", criadoEm: "2026-09-27T15:00:00.000Z" },
-      { de: "2026-08-01", ate: "2026-08-31", criadoEm: "2026-08-31T12:00:00.000Z" },
-    ];
-    expect(rotuloUltimoEnvio(sincronizacoes, "America/Fortaleza")).toBe(
-      "Último envio em 27/09/2026",
-    );
-  });
-
   it("lê o instante no fuso da escola", () => {
-    const sincronizacoes = [{ criadoEm: "2026-09-27T02:00:00.000Z" }];
-    expect(rotuloUltimoEnvio(sincronizacoes, "America/Fortaleza")).toBe(
-      "Último envio em 26/09/2026",
-    );
-    expect(rotuloUltimoEnvio(sincronizacoes, "Asia/Tokyo")).toBe("Último envio em 27/09/2026");
-  });
-
-  it("indica ausência de envios", () => {
-    expect(rotuloUltimoEnvio([], "America/Fortaleza")).toBe("Sem envios");
+    expect(rotuloInstante("2026-09-27T15:00:00.000Z", "America/Fortaleza")).toBe("27/09/2026");
+    expect(rotuloInstante("2026-09-27T02:00:00.000Z", "America/Fortaleza")).toBe("26/09/2026");
+    expect(rotuloInstante("2026-09-27T02:00:00.000Z", "Asia/Tokyo")).toBe("27/09/2026");
   });
 
   it("formata instante vazio, inválido ou sem fuso sem quebrar", () => {

@@ -21,6 +21,7 @@ import type { Aluno, Turma } from "@/domain/frequencia";
 import { rotuloData, rotuloDataCurta, rotuloDiaSemana } from "@/domain/frequencia";
 import type { RegistroPersonalizado } from "@/domain/frequencia-personalizada";
 import { resumirSemanaParcial, type ResumoSemanaParcial } from "@/domain/resumo-semana-parcial";
+import { contar } from "@/domain/texto";
 import { pedir } from "@/lib/api-cliente";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
@@ -30,7 +31,6 @@ import {
   CartaoDia,
   CorpoResumo,
   ResumoVazio,
-  rotuloContagem,
   SecaoResumo,
 } from "@/components/resumo-semanal/base";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
@@ -149,7 +149,7 @@ function cartaoParcial(dia: ResumoSemanaParcial["dias"][number]) {
   if (!dia.temChamada) return { rotulo: "Chamada pendente", tom: "pendente" as const };
   if (dia.pendentes > 0)
     return {
-      rotulo: `${dia.pendentes} ${dia.pendentes === 1 ? "pendente" : "pendentes"}`,
+      rotulo: contar(dia.pendentes, "pendente"),
       tom: "pendente" as const,
     };
   if (dia.registros > 0) return { rotulo: "Com ajustes", tom: "salva" as const };
@@ -322,7 +322,7 @@ export function VistaResumoParcial({
                     <span>
                       {resumo.totais.pendentes === 0
                         ? "Sem pendências"
-                        : `${resumo.totais.pendentes} ${resumo.totais.pendentes === 1 ? "pendência" : "pendências"}`}
+                        : contar(resumo.totais.pendentes, "pendência")}
                     </span>
                   </Box>
                 }
@@ -483,7 +483,7 @@ export function VistaResumoParcial({
                             }}
                           >
                             <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                              {dia.registros} {dia.registros === 1 ? "registro" : "registros"}
+                              {contar(dia.registros, "registro")}
                             </Typography>
                             <Box
                               aria-hidden="true"
@@ -515,7 +515,7 @@ export function VistaResumoParcial({
                       }
                       detalhe={
                         dia.semRegistro > 0
-                          ? `${dia.semRegistro} ${dia.semRegistro === 1 ? "aluno sem registro" : "alunos sem registro"}`
+                          ? contar(dia.semRegistro, "aluno sem registro", "alunos sem registro")
                           : undefined
                       }
                     />
@@ -647,7 +647,7 @@ export function VistaResumoParcial({
               onAbertoChange={(valor) => alternar("alunos", valor)}
               resumo={
                 <Selo
-                  rotulo={rotuloContagem(resumo.alunos.length, "aluno", "alunos")}
+                  rotulo={contar(resumo.alunos.length, "aluno")}
                   tom="neutro"
                   component="span"
                 />
@@ -665,11 +665,7 @@ export function VistaResumoParcial({
                 aberto={aberta("saidas")}
                 onAbertoChange={(valor) => alternar("saidas", valor)}
                 resumo={
-                  <Selo
-                    rotulo={rotuloContagem(saidas.length, "saída", "saídas")}
-                    tom="neutro"
-                    component="span"
-                  />
+                  <Selo rotulo={contar(saidas.length, "saída")} tom="neutro" component="span" />
                 }
               >
                 {saidas.length === 0 ? (

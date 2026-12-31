@@ -251,7 +251,7 @@ Fórmulas encontradas na última leitura são preservadas, inclusive no modo com
 
 Quando a falha no envio é de rede, o registro fica como parcial, porque parte do plano pode ter sido aplicada; recusa antes da escrita fica como falha. A tela mostra só a frase em português. O diagnóstico técnico do Google fica no registro de sincronização e no log do servidor; a interface mostra a orientação de conferência.
 
-O card mostra o último erro só enquanto ele for vigente: vale o envio mais recente e, se ele deu certo, o erro anterior some. Na planilha de frequência o critério é por turma de origem, porque o envio do mês grava uma turma por vez: a falha de uma turma continua visível até ela mesma ser enviada com sucesso, e o sucesso de outra turma não a esconde. Na planilha de saídas há um só histórico. O selo "Último envio em" mostra a data em que o envio aconteceu, no fuso da escola, e o histórico lista o período enviado em DD/MM/AAAA.
+O card mostra o último erro só enquanto ele for vigente: vale o envio mais recente e, se ele deu certo, o erro anterior some. Na planilha de frequência o critério é por turma de origem, porque o envio do mês grava uma turma por vez: a falha de uma turma continua visível até ela mesma ser enviada com sucesso, e o sucesso de outra turma não a esconde. Na planilha de saídas há um só histórico. O histórico lista cada envio com a data e a hora, no fuso da escola, e o período enviado em DD/MM/AAAA.
 
 ## Cópias de segurança
 

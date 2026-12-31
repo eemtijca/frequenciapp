@@ -10,6 +10,7 @@ import Typography from "@mui/material/Typography";
 import { normalizar, type Aluno, type Turma } from "@/domain/frequencia";
 import { compararNaChamada } from "@/domain/ordenacao-alunos";
 import { LIMITE_PARTICIPANTES_PROVA } from "@/domain/provas-especificas";
+import { contar } from "@/domain/texto";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { Botao } from "@/components/ui/mui/botao";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
@@ -99,7 +100,7 @@ export function DialogoAlunosProva({
             sx={{ mr: "auto", pl: 1 }}
             role="status"
           >
-            {marcados.size === 1 ? "1 aluno escolhido" : `${marcados.size} alunos escolhidos`}
+            {contar(marcados.size, "aluno escolhido", "alunos escolhidos")}
           </Typography>
           <Botao variante="suave" type="button" disabled={executando} onClick={onFechar}>
             Cancelar

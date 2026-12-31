@@ -20,6 +20,7 @@ import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import type { Serie } from "@/domain/frequencia";
 import { normalizar } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
 import { useAcoesPorChave } from "@/lib/use-acao-unica";
@@ -117,7 +118,7 @@ export default function AbaSeries({ series, onMudanca }: Props) {
         sx={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}
       >
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {series.length} {series.length === 1 ? "série" : "séries"}
+          {contar(series.length, "série")}
         </Typography>
         <Botao variante="principal" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
           Nova série

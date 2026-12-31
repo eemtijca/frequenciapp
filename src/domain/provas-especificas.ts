@@ -1,5 +1,6 @@
 // Provas específicas (Enem, vestibulares e similares): regras puras de cadastro e de frequência, compartilhadas com a interface.
 import { ehDiaValido, normalizar } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 
 /** Limites iguais aos das colunas do banco. */
 export const LIMITE_NOME_PROVA_ESPECIFICA = 120;
@@ -249,14 +250,10 @@ export function rotuloDaContagem(alunos: number): string {
   return alunos > 999 ? "999+" : String(alunos);
 }
 
-function plural(quantidade: number, singular: string, pluralDoTermo: string): string {
-  return `${quantidade} ${quantidade === 1 ? singular : pluralDoTermo}`;
-}
-
 /** Frase de apoio ao selo do mapa, para quem não enxerga o selo e para conferir a conta. */
 export function resumoDaOcupacao(ocupacao: OcupacaoDoLocal): string {
   if (ocupacao.alunos === 0) return "Nenhum aluno inscrito em provas neste local.";
-  return `Neste local: ${plural(ocupacao.alunos, "aluno", "alunos")} em ${plural(ocupacao.provas.length, "prova", "provas")}.`;
+  return `Neste local: ${contar(ocupacao.alunos, "aluno")} em ${contar(ocupacao.provas.length, "prova")}.`;
 }
 
 /**

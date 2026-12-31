@@ -9,6 +9,7 @@ import Typography from "@mui/material/Typography";
 import { BotaoIcone } from "@/components/ui/mui/botao";
 import { Popover } from "@/components/ui/mui/popover";
 import type { AlertaFrequenciaBeneficio } from "@/domain/beneficios-frequencia";
+import { contar } from "@/domain/texto";
 import {
   frasesDoAlerta,
   RODAPE_ALERTA_BENEFICIO,
@@ -153,7 +154,7 @@ export function AvisoBeneficioFrequencia({ nome, alertas }: Props) {
                       variant="caption"
                       sx={{ m: 0, mt: 0.25, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}
                     >
-                      {numeros.limiteFaltas} {numeros.limiteFaltas === 1 ? "aula" : "aulas"}
+                      {contar(numeros.limiteFaltas, "aula")}
                     </Typography>
                   </Box>
                 </Box>

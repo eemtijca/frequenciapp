@@ -105,9 +105,3 @@ export const tipografia: TypographyVariantsOptions = {
 export const numeraisTabulares: CSSProperties = {
   fontVariantNumeric: "tabular-nums",
 };
-
-/** Números em fonte mono quando o valor precisa de alinhamento rígido de colunas. */
-export const numeraisMono: CSSProperties = {
-  fontFamily: FAMILIA_MONO,
-  fontVariantNumeric: "tabular-nums",
-};

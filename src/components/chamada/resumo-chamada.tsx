@@ -8,6 +8,7 @@ import { FaixaBlocos } from "@/components/ui/mui/faixa-blocos";
 import { Simbolo } from "@/components/ui/mui/simbolo";
 import { publicarAltura } from "@/lib/publicar-altura";
 import { cor, espaco, tabular, tipo } from "@/theme/sistema";
+import { contar } from "@/domain/texto";
 
 export type FiltroChamada = "todos" | "faltas" | "justificadas" | "presentes";
 
@@ -35,8 +36,8 @@ const publicarAlturaDoTopo = (topo: HTMLElement | null) =>
 
 /** As faltas da contagem incluem as justificadas, como no restante do aplicativo. */
 export function textoDaContagem({ presentes, faltas, parciais }: ContagemChamada): string {
-  const partes = [`${presentes} ${presentes === 1 ? "presente" : "presentes"}`];
-  if (faltas > 0) partes.push(`${faltas} ${faltas === 1 ? "falta" : "faltas"}`);
+  const partes = [contar(presentes, "presente")];
+  if (faltas > 0) partes.push(contar(faltas, "falta"));
   if (parciais > 0) partes.push(`${parciais} em parte das aulas`);
   return partes.join(", ");
 }

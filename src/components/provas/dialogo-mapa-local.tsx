@@ -15,6 +15,8 @@ import {
   type OcupacaoDoLocal,
   type PontoGeografico,
 } from "@/domain/provas-especificas";
+import { contar } from "@/domain/texto";
+import { rotuloData } from "@/domain/frequencia";
 import {
   ErroDeLocalizacao,
   lerPosicaoDoAparelho,
@@ -22,7 +24,6 @@ import {
   PRECISAO_FRACA_METROS,
 } from "@/lib/localizacao";
 import { pedir } from "@/lib/api-cliente";
-import { formatarDiaCivil } from "@/lib/data-civil";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
@@ -238,8 +239,8 @@ export function DialogoMapaLocal({
                 {doLugar.provas.map((prova) => (
                   <Typography key={prova.id} component="li" variant="body2">
                     {prova.nome}
-                    {prova.atual ? " (esta prova)" : ""}: {prova.alunos}{" "}
-                    {prova.alunos === 1 ? "aluno" : "alunos"} em {formatarDiaCivil(prova.dia)}
+                    {prova.atual ? " (esta prova)" : ""}: {contar(prova.alunos, "aluno")} em{" "}
+                    {rotuloData(prova.dia)}
                   </Typography>
                 ))}
               </Box>

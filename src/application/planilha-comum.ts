@@ -133,10 +133,6 @@ export async function chamarIntegracao<T>(
   }
 }
 
-export const esquemaSenha = z.object({
-  senha: z.string().min(1, "Informe a senha do administrador."),
-});
-
 export const esquemaConfiguracao = z
   .object({
     ativa: z.boolean().optional(),
