@@ -14,6 +14,8 @@ vi.mock("@playwright/test", () => ({
     },
     toBeVisible: async () => expect(await alvo.isVisible()).toBe(true),
     toHaveCount: async (valor: number) => expect(await alvo.count()).toBe(valor),
+    // O calendário simulado abre sem animação: basta estar na página para estar opaco.
+    toHaveCSS: async () => expect(await alvo.count()).toBe(1),
   }),
 }));
 

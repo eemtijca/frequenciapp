@@ -3,6 +3,11 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { diaLocal, diaSeguinte, ehDomingo, nomeDoMes } from "@/domain/frequencia";
 import { navegarMeses, validarMesDoSeletor } from "./navegacao-periodo";
 
+/** Enquanto o calendário cresce na abertura, o clique pode cair fora do botão mirado. */
+async function esperarAberto(painel: Locator): Promise<void> {
+  await expect(painel).toHaveCSS("opacity", "1");
+}
+
 /** Último domingo até hoje, usado para abrir o resumo semanal em qualquer dia. */
 export function ultimoDomingo(): string {
   let dia = diaLocal(new Date(), process.env.TZ_APP ?? "America/Fortaleza");
@@ -14,6 +19,7 @@ export function ultimoDomingo(): string {
 export async function escolherDomingo(page: Page, seletor: string, domingo: string): Promise<void> {
   await page.locator(seletor).click();
   const calendario = page.getByRole("dialog").last();
+  await esperarAberto(calendario);
   for (let tentativa = 0; tentativa < 3; tentativa += 1) {
     if (await calendario.locator(`[data-dia="${domingo}"]`).count()) break;
     await calendario.getByRole("button", { name: "Mês anterior", exact: true }).click();
@@ -35,6 +41,7 @@ async function mover(painel: Locator, grade: Locator, nome: string, alvo: string
 /** Muda o mês visível; meses adjacentes podem conter dias desabilitados. */
 export async function navegarCalendario(painel: Locator, destino: string): Promise<void> {
   validarMesDoSeletor(destino);
+  await esperarAberto(painel);
   const grade = painel.getByRole("group", { name: /^Dias de / });
   const nomes = Array.from({ length: 12 }, (_, indice) =>
     nomeDoMes(`2000-${String(indice + 1).padStart(2, "0")}`).toLowerCase(),
@@ -55,6 +62,7 @@ export async function navegarCalendario(painel: Locator, destino: string): Promi
 /** Seleciona o ano da grade de meses antes de escolher o mês propriamente dito. */
 export async function navegarAno(painel: Locator, destino: string): Promise<void> {
   validarMesDoSeletor(destino);
+  await esperarAberto(painel);
   const grade = painel.getByRole("group", { name: /^Meses de / });
   await navegarMeses(
     async () => {

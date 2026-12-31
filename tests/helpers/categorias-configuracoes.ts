@@ -25,6 +25,11 @@ export async function abrirFolhaMais(page: Page): Promise<Locator> {
   }
   await page.getByRole("button", { name: /^Mais(?:, alterações não salvas)?$/ }).click();
   await expect(folha).toBeVisible();
+  // Com a folha ainda subindo, o toque começa em um item, termina no vizinho e não aciona nenhum.
+  await expect(folha.locator(":scope > div").first()).toHaveCSS(
+    "transform",
+    "matrix(1, 0, 0, 1, 0, 0)",
+  );
   return folha;
 }
 
