@@ -1,11 +1,12 @@
 "use client";
 
 // Seletor de lista com Select do MUI, placeholder, ariaLabel e descrição vinda do Campo.
-import { useId } from "react";
+import { useId, useState } from "react";
 import Box from "@mui/material/Box";
 import MenuItem from "@mui/material/MenuItem";
 import Select, { type SelectChangeEvent } from "@mui/material/Select";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { useAceitaToque } from "./aceita-toque";
 import { useCampo } from "./campo";
 import { SelecionarBuscavel } from "./selecionar-buscavel";
 
@@ -46,6 +47,8 @@ export function Selecionar({
   const campo = useCampo();
   const idFinal = campo?.id ?? id;
   const idRotuloSelecionado = useId();
+  const [aberta, setAberta] = useState(false);
+  const aceitaToque = useAceitaToque(aberta);
 
   if (buscavel) {
     return (
@@ -79,6 +82,10 @@ export function Selecionar({
       id={idFinal}
       value={valor}
       onChange={aoMudar}
+      onOpen={() => setAberta(true)}
+      onClose={() => setAberta(false)}
+      // Sem espaço abaixo do campo, a lista abre por cima dele. Ao fechar, ela segue cobrindo a tela.
+      MenuProps={{ sx: { pointerEvents: aberta && !aceitaToque ? "none" : undefined } }}
       displayEmpty
       disabled={desabilitado}
       fullWidth

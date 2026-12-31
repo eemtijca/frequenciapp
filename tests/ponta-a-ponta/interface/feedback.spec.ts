@@ -1,8 +1,19 @@
 // Feedback visual: toasts, trava de toque duplo e tipografia.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_E2E, comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { entrar } from "../helpers/auth";
 import { selecionarRelatorio, liberarSabadoSeNecessario, trocarVisao } from "../helpers/pagina";
+
+// A resposta chega antes do segundo toque, com a janela ainda saindo da tela.
+const TOQUE_DUPLO = { clickCount: 2, delay: 70 };
+
+function gravacoesEm(page: Page, rota: string): string[] {
+  const metodos: string[] = [];
+  page.on("request", (pedido) => {
+    if (pedido.method() !== "GET" && pedido.url().endsWith(rota)) metodos.push(pedido.method());
+  });
+  return metodos;
+}
 
 test.describe("toasts e toque duplo", () => {
   test.beforeAll(async () => {
@@ -42,15 +53,17 @@ test.describe("toasts e toque duplo", () => {
   });
 
   test("a série é criada uma vez mesmo com toque duplo", async ({ page }) => {
+    const gravacoes = gravacoesEm(page, "/api/series");
     await page.goto("/");
     await trocarVisao(page, "Gestão", "gestao");
     await page.getByRole("button", { name: "Nova série" }).click();
     await page.getByLabel("Nome").fill("E2E Feedback");
     await page.getByLabel("Ordem de exibição").fill("42");
-    await page.getByRole("button", { name: "Criar" }).click({ clickCount: 2, delay: 30 });
+    await page.getByRole("button", { name: "Criar" }).click(TOQUE_DUPLO);
     const avisos = page.locator(".Toastify__toast").filter({ hasText: "Série criada." });
     await expect(avisos).toHaveCount(1);
     await expect(page.getByRole("row").filter({ hasText: "E2E Feedback" })).toHaveCount(1);
+    expect(gravacoes).toHaveLength(1);
   });
 
   test("a exportação CSV avisa com um toast", async ({ page }) => {

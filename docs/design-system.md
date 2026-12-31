@@ -181,6 +181,7 @@ Regras:
 ## Diálogos e sobreposições
 
 - `SuperficieModal` usa `<dialog>` com `showModal()`. `Dialogo` e `DialogoConfirmacao` compartilham a superfície; `DialogoPadrao` mantém o contrato dos formulários que já o usam. O diálogo central tem largura máxima de 560 px, raio de 24 px e altura definida pelo conteúdo, limitada à janela. Formulários grandes podem ocupar a tela no celular.
+- A janela ignora o ponteiro nos primeiros 300 ms e qualquer acionamento ao sair: no toque duplo, o segundo toque não confirma o que acabou de abrir nem repete a ação. O foco fica nela até a saída terminar. A lista de opções dos seletores tem a mesma espera ao abrir, porque pode cobrir o próprio campo.
 - Nome por `aria-labelledby` ou `aria-label` e descrição quando houver. Confirmações bloqueantes usam `alertdialog` e focam a ação segura. Cancele com Escape, com o botão de fechamento e, quando permitido, com clique no véu. Operações em andamento não fecham acidentalmente.
 - A camada superior torna o fundo inerte. O conteúdo tem rolagem própria e contém a propagação, sem alterar `overflow` da página. Ao sair, o foco volta ao controle de origem ou ao destino da navegação.
 - Menus, seletores e calendários dentro do diálogo montam seus portais na própria superfície ativa. O seletor de data e hora do MUI X usa o mesmo diálogo no modo móvel. Painéis que não são modais continuam ancorados, sem tornar o entorno inerte.
