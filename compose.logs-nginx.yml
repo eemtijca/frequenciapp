@@ -1,0 +1,35 @@
+# Habilita eventos correlacionados no aplicativo e no Nginx de referência.
+services:
+  app:
+    environment:
+      LOGS_API_ARQUIVO: /var/log/frequenciapp/api/eventos.jsonl
+      LOGS_API_TAMANHO_MAX_BYTES: ${LOGS_FONTE_TAMANHO_BYTES:-16777216}
+      LOGS_API_ARQUIVOS_MAXIMOS: ${LOGS_FONTE_ARQUIVOS:-4}
+      LOGS_API_FILA_MAXIMA: ${LOGS_API_FILA_MAXIMA:-500}
+    volumes:
+      - type: volume
+        source: logs_app
+        target: /var/log/frequenciapp/api
+
+  alloy:
+    networks:
+      logs_ingestao:
+        ipv4_address: ${LOGS_ALLOY_IP:-10.240.0.2}
+
+  nginx:
+    environment:
+      LOGS_API_HABILITADOS: "true"
+      LOGS_ALLOY_IP: ${LOGS_ALLOY_IP:-10.240.0.2}
+      TZ: UTC
+    volumes:
+      - ./infra/observabilidade/logs/nginx/logs-api.conf:/etc/nginx/templates/00-logs-api.conf.template:ro
+      - ./infra/observabilidade/logs/rotas.nginx:/etc/nginx/rotas.nginx:ro
+    networks:
+      logs_ingestao:
+        ipv4_address: ${LOGS_NGINX_IP:-10.240.0.3}
+
+networks:
+  logs_ingestao:
+    ipam:
+      config:
+        - subnet: ${LOGS_INGESTAO_SUBREDE:-10.240.0.0/24}

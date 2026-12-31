@@ -1,0 +1,133 @@
+// Alloy lê apenas os arquivos autorizados e o syslog interno do Nginx.
+// Não usa socket do Docker e remove o rótulo filename antes de enviar ao Loki.
+
+loki.source.file "aplicacao" {
+	targets = [{
+		__path__   = "/logs/app/*.jsonl",
+		"servico"  = "frequenciapp",
+		"origem"   = "aplicacao",
+	}]
+	file_match {
+		enabled     = true
+		sync_period = "5s"
+	}
+	forward_to = [loki.process.eventos.receiver]
+}
+
+loki.source.file "caddy" {
+	targets = [{
+		__path__   = "/logs/caddy/*.jsonl",
+		"servico"  = "frequenciapp",
+		"origem"   = "proxy",
+	}]
+	file_match {
+		enabled     = true
+		sync_period = "5s"
+	}
+	forward_to = [loki.process.eventos.receiver]
+}
+
+loki.source.file "externos" {
+	targets = [{
+		__path__   = "/logs/externos/*.jsonl",
+		"servico"  = "frequenciapp",
+		"origem"   = "proxy",
+	}]
+	file_match {
+		enabled     = true
+		sync_period = "5s"
+	}
+	forward_to = [loki.process.eventos.receiver]
+}
+
+loki.source.syslog "nginx" {
+	listener {
+		address       = "0.0.0.0:5514"
+		protocol      = "udp"
+		syslog_format = "rfc3164"
+		labels = {
+			"servico" = "frequenciapp",
+			"origem"  = "proxy",
+		}
+	}
+	forward_to = [loki.process.eventos.receiver]
+}
+
+loki.process "eventos" {
+	stage.json {
+		expressions = {
+			ts         = "ts",
+			origem     = "origem",
+			request_id = "request_id",
+			metodo     = "metodo",
+			rota       = "rota",
+			status     = "status",
+			duracao_s  = "duracao_s",
+			etapa      = "etapa",
+			categoria  = "categoria",
+			codigo     = "codigo",
+		}
+		drop_malformed = true
+	}
+
+	stage.template {
+		source = "evento_limpo"
+		template = `{{- $ts := default "" .ts -}}
+{{- $origem := default "" .origem -}}
+{{- $requestId := default "" .request_id -}}
+{{- $metodo := default "" .metodo -}}
+{{- $rota := default "" .rota -}}
+{{- $status := default "" .status -}}
+{{- $duracao := default "" .duracao_s -}}
+{{- $etapa := default "" .etapa -}}
+{{- $categoria := default "" .categoria -}}
+{{- $codigo := default "" .codigo -}}
+{{- $ok := and
+  (regexMatch "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:[0-9]{2})$" $ts)
+  (regexMatch "^(proxy|aplicacao)$" $origem)
+  (regexMatch "^[A-Za-z0-9][A-Za-z0-9_-]{15,63}$" $requestId)
+  (regexMatch "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|OUTRO)$" $metodo)
+  (regexMatch "^(/api/[A-Za-z0-9._~:/-]+|desconhecida|fora-da-api)$" $rota)
+  (regexMatch "^[1-5][0-9]{2}$" $status)
+  (regexMatch "^[0-9]+([.][0-9]+)?$" $duracao)
+  (regexMatch "^(|proxy|roteamento|validacao|autenticacao|aplicacao|persistencia|dependencia|banco)$" $etapa)
+  (regexMatch "^(|requisicao_invalida|nao_autenticado|sem_permissao|nao_encontrado|conflito|limite_excedido|dependencia_indisponivel|servico_indisponivel|erro_interno|rota_bloqueada)$" $categoria)
+  (regexMatch "^(|trava_ocupada|INDICE_AUSENTE|GOOGLE_RECONECTAR|prisma_p2002|prisma_p2003|prisma_p2025|prisma_p2034)$" $codigo)
+-}}
+{{- if $ok -}}
+{"ts":{{ $ts | toJson }},"origem":{{ $origem | toJson }},"request_id":{{ $requestId | toJson }},"metodo":{{ $metodo | toJson }},"rota":{{ $rota | toJson }},"status":{{ $status }},"duracao_s":{{ $duracao }}{{ if $etapa }},"etapa":{{ $etapa | toJson }}{{ end }}{{ if $categoria }},"categoria":{{ $categoria | toJson }}{{ end }}{{ if $codigo }},"codigo":{{ $codigo | toJson }}{{ end }}}
+{{- else -}}__evento_invalido__{{- end -}}`
+	}
+
+	stage.drop {
+		expression           = "__evento_invalido__"
+		drop_counter_reason  = "evento_invalido"
+	}
+
+	stage.timestamp {
+		source            = "ts"
+		format            = "RFC3339"
+		action_on_failure = "skip"
+	}
+
+	stage.label_keep {
+		values = ["servico", "origem"]
+	}
+
+	stage.output {
+		source = "evento_limpo"
+	}
+
+	forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+	endpoint {
+		url                  = "http://loki:3100/loki/api/v1/push"
+		batch_wait           = "1s"
+		remote_timeout       = "5s"
+		min_backoff_period   = "500ms"
+		max_backoff_period   = "30s"
+		max_backoff_retries  = 5
+	}
+}

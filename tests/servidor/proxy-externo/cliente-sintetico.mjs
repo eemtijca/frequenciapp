@@ -1,6 +1,6 @@
 // Cliente do ensaio: prova saúde, certificado, bloqueio no proxy e coleta autenticada no backend.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import https from "node:https";
 import tls from "node:tls";
 import { setTimeout as esperar } from "node:timers/promises";
@@ -89,9 +89,50 @@ const comToken = await fetch("http://app:3000/api/metricas", {
 assert.equal(comToken.status, 200);
 assert.match(await comToken.text(), /^frequenciapp_/m);
 
+const appComId = await new Promise((resolve, reject) => {
+  const pedido = https.request(
+    {
+      host: "proxy",
+      port: 443,
+      path: "/api/saude",
+      servername: dominio,
+      ca: readFileSync("/fixture/ca.pem"),
+      rejectUnauthorized: true,
+      headers: { Host: dominio, "X-Request-ID": "cliente-forjado" },
+      checkServerIdentity: (_nome, certificado) => tls.checkServerIdentity(dominio, certificado),
+    },
+    (resposta) => {
+      resposta.resume();
+      resposta.on("end", () =>
+        resolve({ status: resposta.statusCode, id: resposta.headers["x-request-id"] }),
+      );
+    },
+  );
+  pedido.once("error", reject);
+  pedido.end();
+});
+assert.equal(appComId.status, 200);
+assert.notEqual(appComId.id, "cliente-forjado");
+assert.match(String(appComId.id), /^[A-Za-z0-9][A-Za-z0-9_-]{15,63}$/);
+
 const vhost = await requisitar("painel.exemplo.invalid", "/", "painel.exemplo.invalid");
 assert.equal(vhost.status, 200);
 assert.match(vhost.corpo, /outro-vhost-sintetico/);
+
+let logs = "";
+for (let tentativa = 0; tentativa < 50; tentativa++) {
+  const arquivo = "/fixture/logs/eventos.jsonl";
+  if (existsSync(arquivo)) {
+    logs = readFileSync(arquivo, "utf8");
+    if (logs.includes(appComId.id)) break;
+  }
+  await esperar(100);
+}
+assert.match(logs, /"rota":"\/api\/saude"/);
+assert.match(logs, /"rota":"\/api\/metricas"/);
+assert.match(logs, new RegExp(`"request_id":"${appComId.id}"`));
+assert.ok(!logs.includes("cliente-forjado"), "O ID do cliente vazou para o log externo.");
+assert.ok(!logs.includes("painel.exemplo.invalid"), "O outro vhost não deve ser registrado.");
 
 process.stdout.write(
   `Proxy externo: ${dominio} com Host, SNI e CA corretos; saúde 200; métricas 404 sem chegar ao backend; coleta autenticada 200.\n`,
