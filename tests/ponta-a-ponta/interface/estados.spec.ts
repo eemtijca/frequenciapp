@@ -25,7 +25,11 @@ test.describe("telas de estado", () => {
     await expect(page.getByRole("group", { name: "Resumo do dia", exact: true })).toBeVisible();
 
     // A sessão vale até a consulta sair do navegador; só então o cookie some e o servidor recusa.
-    const recusa = page.waitForResponse((resposta) => resposta.status() === 401);
+    // Sem o cookie, outra consulta da atualização também pode ser recusada, até antes desta.
+    const recusa = page.waitForResponse(
+      (resposta) =>
+        resposta.status() === 401 && new URL(resposta.url()).pathname === "/api/frequencias",
+    );
     await page.route(
       (url) => url.pathname === "/api/frequencias" && url.searchParams.has("de"),
       async (rota) => {
@@ -36,7 +40,7 @@ test.describe("telas de estado", () => {
       { times: 1 },
     );
     await page.getByRole("banner").getByRole("button", { name: "Atualizar tela" }).click();
-    expect(new URL((await recusa).url()).pathname).toBe("/api/frequencias");
+    await recusa;
 
     await expect(page.getByRole("button", { name: "Entrar no sistema" })).toBeVisible({
       timeout: 20_000,
