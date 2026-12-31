@@ -248,10 +248,8 @@ export function executar(ctx) {
   const migracoesAuto = politicaMigracoesAuto(appExistente, opsExistente);
   const appAtual = lerEnv(appExistente).mapa;
   const opsAtual = lerEnv(opsExistente).mapa;
-  const automacaoExplicita =
-    ctx.definidos instanceof Set
-      ? ctx.definidos.has("automacao")
-      : configuracao.automacao !== undefined && configuracao.automacao !== null;
+  const origemAutomacao = ctx.opcoes?.origem?.get?.("--automacao");
+  const automacaoExplicita = origemAutomacao === "flag" || origemAutomacao === "config";
   let automacao;
   if (automacaoExplicita) {
     automacao = validarModoAutomacao(configuracao.automacao, "A automação da atualização");

@@ -1917,8 +1917,14 @@ it("preserva ATUALIZAR_AUTOMACAO em ops.env e grava a semente manual", () => {
   fs.writeFileSync(ctx.caminhos.opsEnv, texto, { mode: 0o600 });
   ctx.definidos = new Set();
   ctx.configuracao = { ...ctx.configuracao, automacao: "manual" };
+  delete ctx.definidos;
   ambiente.executar(ctx);
   assert.match(fs.readFileSync(ctx.caminhos.opsEnv, "utf8"), /^ATUALIZAR_AUTOMACAO=preparo$/m);
+  ctx.configuracao = { ...ctx.configuracao, automacao: "completa" };
+  ctx.opcoes = { origem: new Map([["--automacao", "flag"]]) };
+  ambiente.executar(ctx);
+  assert.match(fs.readFileSync(ctx.caminhos.opsEnv, "utf8"), /^ATUALIZAR_AUTOMACAO=completa$/m);
+  ctx.opcoes = { origem: new Map() };
   fs.writeFileSync(
     ctx.caminhos.opsEnv,
     texto.replace("ATUALIZAR_AUTOMACAO=preparo", "ATUALIZAR_AUTOMACAO=invalido"),

@@ -4224,5 +4224,16 @@ describe("política de automação no par do executor", () => {
     const invalido = structuredClone(config);
     invalido.atualizacao.automacao = "invalida";
     assert.throws(() => validarConfiguracaoManutencao(invalido), /manual, preparo ou completa/);
+
+    const baseLegado = { atualizacao: structuredClone(legado.atualizacao) };
+    const repositorio = opcoesContextoConfiguracao(raiz, caminhos);
+    const semChave = montarConfiguracaoManutencao(repositorio, { base: baseLegado });
+    assert.equal(Object.hasOwn(semChave.atualizacao, "automacao"), false);
+    assert.doesNotThrow(() => validarConfiguracaoManutencao(semChave));
+
+    const explicito = opcoesContextoConfiguracao(raiz, caminhos, {}, new Set(["automacao"]));
+    explicito.configuracao = { ...explicito.configuracao, automacao: "preparo" };
+    const comChave = montarConfiguracaoManutencao(explicito, { base: baseLegado });
+    assert.equal(comChave.atualizacao.automacao, "preparo");
   });
 });

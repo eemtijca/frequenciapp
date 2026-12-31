@@ -898,13 +898,15 @@ function montarAtualizacao(ctx, fontes, base) {
       "Confira APP_IMAGEM_REPOSITORIO ou --imagem antes de repetir.",
     );
   }
+  const parSemAutomacao =
+    Object.keys(baseAtualizacao).length > 0 && !Object.hasOwn(baseAtualizacao, "automacao");
   return {
     habilitada,
     canal,
     release,
     referenciaMain,
     permitirMigracoes,
-    automacao,
+    ...(automacao === "manual" && parSemAutomacao ? {} : { automacao }),
     imagem,
   };
 }
