@@ -93,9 +93,9 @@ test("mantém faltas e retrato quando a grade ganha aulas", async ({ page }) => 
   await abrirDiaSeResumo(page);
 
   // Painel: a falta integral continua contando e a parcial fica visível.
-  const resumoDia = page.getByRole("group", { name: "Resumo do dia" });
-  await expect(resumoDia).toContainText("50%");
-  await expect(resumoDia).toContainText("1 presença parcial");
+  const resumoDia = page.getByRole("group", { name: "Resumo do dia", exact: true });
+  await expect(resumoDia).toContainText("50,0% de infrequência");
+  await expect(resumoDia).toContainText("1 falta sem justificativa, 1 em parte das aulas");
 
   // Resumo dos Relatórios: integral e parcial contam na turma filtrada.
   await selecionarRelatorio(page, "Resumo");
@@ -136,13 +136,13 @@ test("mantém faltas e retrato quando a grade ganha aulas", async ({ page }) => 
   ]);
   expect(respostaAtualizada.status()).toBe(200);
   await expect(painel).toHaveAttribute("aria-busy", "false");
-  await expect(painel.locator("dd")).toHaveText(["1", "0", "1", "50%"]);
+  await expect(painel.locator("dd")).toHaveText(["1", "0", "1", "50,0%"]);
   await painel.getByText("Ver dados diários", { exact: true }).click();
   const rotulo = `${massa.dia.slice(8, 10)}/${massa.dia.slice(5, 7)}`;
   await expect(painel.getByRole("row").filter({ hasText: rotulo }).locator("td")).toHaveText([
     "1",
     "2",
     "1",
-    "50%",
+    "50,0%",
   ]);
 });

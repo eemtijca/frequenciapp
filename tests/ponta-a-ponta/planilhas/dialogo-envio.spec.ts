@@ -2,6 +2,7 @@
 // completo, com as respostas da API simuladas.
 import { expect, test, type Page } from "@playwright/test";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
+import { exportarDaGrade } from "../helpers/downloads";
 import { selecionarRelatorio, aguardarHidratacao, escolherTurmaNaGrade } from "../helpers/pagina";
 
 test.use({ serviceWorkers: "block" });
@@ -81,8 +82,7 @@ async function abrirEnvio(page: Page, modo: "conservador" | "completo") {
   await aguardarHidratacao(page);
   await selecionarRelatorio(page, "Grade");
   await escolherTurmaNaGrade(page, /E2E Ano A/);
-  await page.getByRole("button", { name: "Enviar para a planilha" }).click();
-  return page.getByRole("dialog");
+  return exportarDaGrade(page, "Planilha da escola");
 }
 
 test("a prévia mostra só o que tem valor e recolhe as opções", async ({ page }) => {

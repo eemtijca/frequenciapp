@@ -3,7 +3,6 @@
 // Resumo mensal com comparação de séries e turmas, evolução diária e rankings de faltas.
 import { useMemo, useState } from "react";
 import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
 import Grid from "@mui/material/Grid";
 import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
@@ -28,18 +27,18 @@ import {
   infrequencia,
   type CriterioRankingFaltas,
 } from "@/domain/relatorios";
+import { contar, rotuloTaxa } from "@/domain/texto";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
-import { Campo } from "@/components/ui/mui/campo";
 import { Cartao } from "@/components/ui/mui/cartao";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { GraficoEvolucao } from "@/components/graficos/graficos-sob-demanda";
-import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
+import { EsperaDoConteudo } from "@/components/ui/mui/texto-de-carregamento";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
-import { NavegacaoMes } from "@/components/ui/navegacao-periodo";
+import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 
 interface Props {
   mes: string;
@@ -55,8 +54,6 @@ interface Props {
   onMes: (mes: string) => void;
 }
 
-const percentual = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
-
 const ESTILO_COLUNA_DIA = {
   position: "sticky",
   left: 0,
@@ -70,26 +67,26 @@ const RANKINGS: Record<
     botao: string;
     titulo: string;
     vazio: string;
-    unidade: [singular: string, plural: string];
+    unidade: string;
   }
 > = {
   todas: {
     botao: "Todas as faltas (F + FJ)",
     titulo: "Alunos com mais faltas",
     vazio: "Nenhuma falta registrada neste filtro.",
-    unidade: ["falta", "faltas"],
+    unidade: "falta",
   },
   faltas: {
     botao: "Sem justificativa (F)",
     titulo: "Alunos com mais faltas sem justificativa",
     vazio: "Nenhuma falta sem justificativa neste filtro.",
-    unidade: ["falta", "faltas"],
+    unidade: "falta",
   },
   justificadas: {
     botao: "Justificadas (FJ)",
     titulo: "Alunos com mais faltas justificadas",
     vazio: "Nenhuma falta justificada neste filtro.",
-    unidade: ["justificada", "justificadas"],
+    unidade: "justificada",
   },
 };
 
@@ -160,7 +157,7 @@ export default function ResumoRelatorios({
       : dados.porTurma.map((turma) => ({ ...turma, id: turma.turmaId }));
   const taxa =
     dados.total.registrados > 0
-      ? percentual.format((dados.total.faltas + dados.total.justificadas) / dados.total.registrados)
+      ? rotuloTaxa((dados.total.faltas + dados.total.justificadas) / dados.total.registrados)
       : "Sem registro";
 
   return (
@@ -170,76 +167,58 @@ export default function ResumoRelatorios({
       aria-busy={ocupado}
       sx={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}
     >
-      <Stack
-        direction="row"
-        spacing={1.5}
-        useFlexGap
+      <Box
         role="group"
         aria-label="Período e escopo do resumo"
-        sx={{ flexWrap: "wrap", alignItems: "flex-end" }}
+        sx={{
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "repeat(2, minmax(0, 1fr))",
+            md: "repeat(3, minmax(0, 1fr))",
+          },
+          gap: { xs: "10px", sm: "12px" },
+        }}
       >
-        <Box sx={{ flex: "1 1 288px", minWidth: 0, maxWidth: { sm: 400 } }}>
-          <NavegacaoMes
+        <Box sx={{ gridColumn: { xs: "1 / -1", md: "auto" } }}>
+          <SeletorPeriodo
             id="mes-resumo"
+            modo="mes"
             valor={mes}
             max={mesCorrente}
             disabled={bloqueado || ocupado}
             rotuloAcessivel="Mês do resumo"
-            complemento=" do resumo"
             onValor={onMes}
           />
         </Box>
-        <Stack
-          direction="row"
-          spacing={1}
-          useFlexGap
-          sx={{
-            flex: "2 1 336px",
-            flexWrap: "wrap",
-            minWidth: 0,
+        <Selecionar
+          ariaLabel="Série do resumo"
+          valor={serieId}
+          onValor={(valor) => {
+            setSerieId(valor);
+            setTurmaId("todas");
           }}
-        >
-          <Box sx={{ flex: "1 1 164px", minWidth: 0 }}>
-            <Campo id="serie-resumo" rotulo="Série">
-              <Selecionar
-                ariaLabel="Série do resumo"
-                valor={serieId}
-                onValor={(valor) => {
-                  setSerieId(valor);
-                  setTurmaId("todas");
-                }}
-                truncarRotuloSelecionado
-                quebrarRotulosDasOpcoes
-                opcoes={[
-                  { valor: "todas", rotulo: "Todas as séries" },
-                  ...series.map((serie) => ({ valor: serie.id, rotulo: serie.nome })),
-                ]}
-              />
-            </Campo>
-          </Box>
-          <Box sx={{ flex: "1 1 164px", minWidth: 0 }}>
-            <Campo id="turma-resumo" rotulo="Turma">
-              <Selecionar
-                ariaLabel="Turma do resumo"
-                valor={turmaId}
-                onValor={setTurmaId}
-                truncarRotuloSelecionado
-                quebrarRotulosDasOpcoes
-                opcoes={[
-                  { valor: "todas", rotulo: "Todas as turmas" },
-                  ...turmasVisiveis.map((turma) => ({ valor: turma.id, rotulo: turma.rotulo })),
-                ]}
-              />
-            </Campo>
-          </Box>
-        </Stack>
-      </Stack>
+          truncarRotuloSelecionado
+          quebrarRotulosDasOpcoes
+          opcoes={[
+            { valor: "todas", rotulo: "Todas as séries" },
+            ...series.map((serie) => ({ valor: serie.id, rotulo: serie.nome })),
+          ]}
+        />
+        <Selecionar
+          ariaLabel="Turma do resumo"
+          valor={turmaId}
+          onValor={setTurmaId}
+          truncarRotuloSelecionado
+          quebrarRotulosDasOpcoes
+          opcoes={[
+            { valor: "todas", rotulo: "Todas as turmas" },
+            ...turmasVisiveis.map((turma) => ({ valor: turma.id, rotulo: turma.rotulo })),
+          ]}
+        />
+      </Box>
 
       {ocupado ? (
-        <Box role="status" sx={{ py: 4, textAlign: "center" }}>
-          <CircularProgress size={18} aria-hidden="true" />
-          <TextoDeCarregamento>Carregando resumo...</TextoDeCarregamento>
-        </Box>
+        <EsperaDoConteudo texto="Carregando resumo..." />
       ) : erro ? (
         <AlertaCompacto variante="erro_interno" descricao={erro} tamanho="linha" />
       ) : (
@@ -333,7 +312,7 @@ export default function ResumoRelatorios({
                             sx={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}
                           >
                             {turma.registrados > 0
-                              ? percentual.format(infrequencia(turma))
+                              ? rotuloTaxa(infrequencia(turma))
                               : "Sem registro"}
                           </Typography>
                         </Stack>
@@ -345,12 +324,10 @@ export default function ResumoRelatorios({
                           />
                         </Box>
                         <Typography variant="caption" sx={{ color: "text.secondary", mt: 1 }}>
-                          {ausencias(turma)} {ausencias(turma) === 1 ? "falta" : "faltas"} em{" "}
-                          {turma.registrados} registros de aluno por dia
+                          {contar(ausencias(turma), "falta")} em{" "}
+                          {contar(turma.registrados, "registro")} de aluno por dia
                           {turma.parciais > 0
-                            ? ` · ${turma.parciais} ${
-                                turma.parciais === 1 ? "parcial" : "parciais"
-                              }`
+                            ? ` · ${contar(turma.parciais, "parcial", "parciais")}`
                             : ""}
                         </Typography>
                       </Box>
@@ -423,7 +400,7 @@ export default function ResumoRelatorios({
                             <TableCell align="right">{dia.registrados}</TableCell>
                             <TableCell align="right">{dia.parciais}</TableCell>
                             <TableCell align="right">
-                              {dia.taxa === null ? "Sem registro" : percentual.format(dia.taxa)}
+                              {dia.taxa === null ? "Sem registro" : rotuloTaxa(dia.taxa)}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -533,8 +510,7 @@ export default function ResumoRelatorios({
                                   variant="body2"
                                   sx={{ display: "block", fontVariantNumeric: "tabular-nums" }}
                                 >
-                                  {item.quantidade}{" "}
-                                  {RANKINGS[criterioRanking].unidade[item.quantidade === 1 ? 0 : 1]}
+                                  {contar(item.quantidade, RANKINGS[criterioRanking].unidade)}
                                 </Typography>
                                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                                   {item.faltas} F · {item.justificadas} FJ

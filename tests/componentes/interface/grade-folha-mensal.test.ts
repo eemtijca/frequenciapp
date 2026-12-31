@@ -29,15 +29,16 @@ afterAll(async () => {
   }
 });
 
-function retrato(turmaId: string, rotulo: string): RetratoGrade {
-  const hash = turmaId === "turma-a" ? "a".repeat(64) : "b".repeat(64);
+function retrato(turmaId: string): RetratoGrade {
+  const rotulo = `1º ano ${turmaId.slice(-1).toUpperCase()}`;
+  const temChamada = turmaId === "turma-a" || turmaId === "turma-b";
   return {
     versao: 1,
     retrato: {
       em: "2026-11-06T17:00:00.000Z",
       emTexto: "06/11/2026, 14:00:00",
       fuso: "America/Fortaleza",
-      hash,
+      hash: turmaId.slice(-1).repeat(64),
     },
     relatorio: {
       versao: 1,
@@ -55,10 +56,10 @@ function retrato(turmaId: string, rotulo: string): RetratoGrade {
           faltas: 0,
           justificadas: 0,
           parciais: 0,
-          diasComRegistro: DIAS.length,
+          diasComRegistro: temChamada ? DIAS.length : 0,
           totalHistorico: 0,
           ocorrencias: [],
-          marcas: DIAS.map(() => "P" as const),
+          marcas: DIAS.map(() => (temChamada ? ("P" as const) : "")),
         },
       ],
       totais: { alunos: 1, faltas: 0, justificadas: 0, parciais: 0 },
@@ -85,8 +86,7 @@ async function abrirGrade(
         await rota.fulfill({ status: 500, json: { error: "Falha simulada na turma B." } });
         return;
       }
-      const rotulo = turmaId === "turma-a" ? "1º ano A" : "1º ano B";
-      await rota.fulfill({ json: retrato(turmaId ?? "", rotulo) });
+      await rota.fulfill({ json: retrato(turmaId ?? "") });
       return;
     }
     if (pedido.method() === "POST" && url.pathname === "/api/exportacoes/registro") {
@@ -98,19 +98,22 @@ async function abrirGrade(
   await page.goto(servidor.url);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const grade = page.getByRole("region", { name: "Grade de frequência", exact: true });
-  await esperar(
-    grade.getByRole("rowheader", { name: "Aluno A atual 1º ano A", exact: true }),
-  ).toBeVisible();
+  await esperar(grade.getByRole("rowheader", { name: "Aluno A", exact: true })).toBeVisible();
   return { grade, pedidos };
 }
 
-async function abrirFolha(page: Page, grade: Locator): Promise<Locator> {
-  await grade
-    .getByRole("button", { name: "Emitir folha de frequência em PDF da turma de origem" })
-    .click();
+async function abrirFolha(
+  page: Page,
+  grade: Locator,
+  alcance: "Só 1º A" | "Todas as turmas",
+): Promise<Locator> {
+  await grade.getByRole("button", { name: "Exportar", exact: true }).click();
+  const escolha = page.getByRole("dialog", { name: "Exportar novembro" });
+  await escolha.getByRole("button", { name: alcance, exact: true }).click();
+  await escolha.getByLabel("O mês ainda está aberto. Gerar a folha parcial.").check();
+  await escolha.getByRole("button", { name: "Continuar" }).click();
   const dialogo = page.getByRole("dialog", { name: "Preparar download" });
   await esperar(dialogo).toBeVisible();
-  await dialogo.getByLabel("O mês ainda está aberto. Gerar a folha parcial.").check();
   return dialogo;
 }
 
@@ -128,8 +131,7 @@ it("não baixa ZIP incompleto quando uma turma falha em todas as turmas", async 
   page.on("download", () => downloads++);
   try {
     const { grade, pedidos } = await abrirGrade(page, true);
-    const dialogo = await abrirFolha(page, grade);
-    await dialogo.getByRole("radio", { name: "Todas as turmas" }).check();
+    const dialogo = await abrirFolha(page, grade, "Todas as turmas");
     await dialogo.getByLabel("ZIP sem senha").check();
     await dialogo.getByRole("button", { name: "Baixar ZIP sem senha" }).click();
     await esperar(
@@ -143,18 +145,20 @@ it("não baixa ZIP incompleto quando uma turma falha em todas as turmas", async 
   }
 });
 
-it("baixa todas as turmas em um ZIP sem senha", async () => {
+it("baixa em um ZIP as turmas com chamada e avisa qual ficou de fora", async () => {
   const page = await abrirPagina();
   try {
     const { grade } = await abrirGrade(page);
-    const dialogo = await abrirFolha(page, grade);
-    await dialogo.getByRole("radio", { name: "Todas as turmas" }).check();
+    const dialogo = await abrirFolha(page, grade, "Todas as turmas");
     await dialogo.getByLabel("ZIP sem senha").check();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       dialogo.getByRole("button", { name: "Baixar ZIP sem senha" }).click(),
     ]);
     expect(download.suggestedFilename()).toBe("frequenciapp-folhas.zip");
+    const aviso = page.getByRole("status").filter({ hasText: "Folhas baixadas." });
+    // A turma D, sem aluno ativo, não faz falta.
+    await esperar(aviso).toContainText("Sem chamada no mês, ficaram de fora: 1º ano C.");
     const bytes = await readFile((await download.path()) ?? "");
     const leitor = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false });
     try {
@@ -181,7 +185,7 @@ it("baixa uma turma só no formato original com o nome legível", async () => {
   const page = await abrirPagina();
   try {
     const { grade } = await abrirGrade(page);
-    const dialogo = await abrirFolha(page, grade);
+    const dialogo = await abrirFolha(page, grade, "Só 1º A");
     await dialogo.getByLabel("Arquivo original sem senha").check();
     const [download] = await Promise.all([
       page.waitForEvent("download"),

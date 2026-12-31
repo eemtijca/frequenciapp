@@ -2,7 +2,8 @@
 // A remoção exige modo completo e confirmação explícita; dados sintéticos.
 import { expect, test, type Page } from "@playwright/test";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
-import { selecionarRelatorio, aguardarHidratacao } from "../helpers/pagina";
+import { exportarDaGrade } from "../helpers/downloads";
+import { selecionarRelatorio, aguardarHidratacao, escolherTurmaNaGrade } from "../helpers/pagina";
 
 test.use({ serviceWorkers: "block" });
 test.beforeAll(criarMassaE2E);
@@ -84,8 +85,8 @@ async function abrir(page: Page, modoCompleto: boolean, falharReleitura = false)
   await page.goto("/");
   await aguardarHidratacao(page);
   await selecionarRelatorio(page, "Grade");
-  await page.getByRole("button", { name: "Enviar para a planilha", exact: true }).click();
-  return { dialogo: page.getByRole("dialog"), envios };
+  await escolherTurmaNaGrade(page, /^E2E Ano A$/);
+  return { dialogo: await exportarDaGrade(page, "Planilha da escola"), envios };
 }
 
 test("modo completo mostra a linha transferida sem pendências e só envia a remoção marcada", async ({

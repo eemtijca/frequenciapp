@@ -1,8 +1,13 @@
 // Resumo de relatórios: filtros, dados diários, responsividade e recuperação de falha mensal.
 import { expect, test, type Page } from "@playwright/test";
-import type { Aluno, Frequencia } from "@/domain/frequencia";
+import { mesSeguinte, type Aluno, type Frequencia } from "@/domain/frequencia";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
-import { selecionarRelatorio, aguardarHidratacao } from "../helpers/pagina";
+import { escolherMesNoPeriodo } from "../helpers/calendario";
+import { diaCorrente } from "../helpers/dia";
+import { aguardarHidratacao, escolherTurmaNaGrade, selecionarRelatorio } from "../helpers/pagina";
+
+const mesAtual = diaCorrente().slice(0, 7);
+const mesPassado = mesSeguinte(mesAtual, -1);
 
 test.use({ serviceWorkers: "block" });
 test.beforeAll(criarMassaE2E);
@@ -11,8 +16,7 @@ test.afterAll(limparMassaE2E);
 async function abrir(page: Page) {
   await page.goto("/");
   await aguardarHidratacao(page);
-  await selecionarRelatorio(page, "Resumo");
-  const painel = page.getByRole("region", { name: "Resumo dos relatórios", exact: true });
+  const painel = await selecionarRelatorio(page, "Resumo");
   await expect(painel).toHaveAttribute("aria-busy", "false");
   const resposta = await page.request.get("/api/alunos");
   const { alunos } = (await resposta.json()) as { alunos: Aluno[] };
@@ -40,8 +44,8 @@ test("mostra comparação, filtra a turma e oferece os dados do gráfico sem cor
     const mes = new URL(rota.request().url()).searchParams.get("mes");
     await rota.fulfill({ json: { frequencias: [{ ...chamada, dia: `${mes}-01` }] } });
   });
-  await painel.getByRole("button", { name: "Mês anterior do resumo" }).click();
-  await expect(painel.locator("dd")).toHaveText(["1", "0", "0", "50%"]);
+  await escolherMesNoPeriodo(page, painel, "Mês do resumo", mesPassado);
+  await expect(painel.locator("dd")).toHaveText(["1", "0", "0", "50,0%"]);
   await painel.getByRole("combobox", { name: "Série do resumo" }).click();
   await page.getByRole("option", { name: "E2E Ano", exact: true }).click();
   await painel.getByRole("combobox", { name: "Turma do resumo" }).click();
@@ -50,10 +54,10 @@ test("mostra comparação, filtra a turma e oferece os dados do gráfico sem cor
   await expect(comparacao.getByRole("listitem")).toHaveCount(1);
   await expect(comparacao.getByRole("listitem")).toContainText("1 falta em 2 registros");
   await painel.getByText("Ver dados diários", { exact: true }).click();
-  await expect(painel.getByRole("row").nth(1)).toContainText("50%");
+  await expect(painel.getByRole("row").nth(1)).toContainText("50,0%");
   await expect(painel.getByRole("row").nth(2)).toContainText("Sem registro");
   await page.setViewportSize({ width: 360, height: 780 });
-  await painel.getByRole("button", { name: "Mês seguinte do resumo" }).click();
+  await escolherMesNoPeriodo(page, painel, "Mês do resumo", mesAtual);
   const periodo = painel.getByRole("button", { name: /^Mês do resumo: .+, este mês$/ });
   await expect(periodo).toBeVisible();
   await expect(painel).toHaveAttribute("aria-busy", "false");
@@ -96,13 +100,13 @@ test("compara séries e ordena alunos por faltas com justificadas discriminadas"
       },
     });
   });
-  await painel.getByRole("button", { name: "Mês anterior do resumo" }).click();
-  await expect(painel.locator("dd")).toHaveText(["3", "2", "0", "75%"]);
+  await escolherMesNoPeriodo(page, painel, "Mês do resumo", mesPassado);
+  await expect(painel.locator("dd")).toHaveText(["3", "2", "0", "75,0%"]);
   await painel.getByRole("combobox", { name: "Comparar por", exact: true }).click();
   await page.getByRole("option", { name: "Séries", exact: true }).click();
   const comparacao = painel.getByRole("region", { name: "Infrequência por série", exact: true });
   await expect(comparacao.getByRole("listitem")).toHaveCount(1);
-  await expect(comparacao.getByRole("listitem")).toContainText("75%");
+  await expect(comparacao.getByRole("listitem")).toContainText("75,0%");
   await expect(comparacao.getByRole("listitem")).toContainText("3 faltas em 4 registros");
   const ranking = painel.getByRole("region", { name: "Alunos com mais faltas", exact: true });
   const classificados = ranking.getByRole("listitem");
@@ -137,7 +141,7 @@ test("alterna entre os rankings de faltas, sem justificativa e justificadas", as
       },
     });
   });
-  await painel.getByRole("button", { name: "Mês anterior do resumo" }).click();
+  await escolherMesNoPeriodo(page, painel, "Mês do resumo", mesPassado);
   const ranking = painel.getByRole("region", { name: "Alunos com mais faltas", exact: true });
   const grupo = ranking.getByRole("group", { name: "Ranking de alunos", exact: true });
   const todas = grupo.getByRole("button", { name: "Todas as faltas (F + FJ)", exact: true });
@@ -185,7 +189,7 @@ test("mostra mensagem própria quando o ranking escolhido não tem alunos", asyn
     const mes = new URL(rota.request().url()).searchParams.get("mes");
     await rota.fulfill({ json: { frequencias: [{ ...chamada, dia: `${mes}-01` }] } });
   });
-  await painel.getByRole("button", { name: "Mês anterior do resumo" }).click();
+  await escolherMesNoPeriodo(page, painel, "Mês do resumo", mesPassado);
   const ranking = painel.getByRole("region", { name: "Alunos com mais faltas", exact: true });
   await ranking.getByRole("button", { name: "Justificadas (FJ)", exact: true }).click();
   await expect(ranking.getByText("Nenhuma falta justificada neste filtro.")).toBeVisible();
@@ -204,16 +208,67 @@ test("oculta indicadores antigos na falha e recupera o mês pela atualização",
     }
   });
   await page.getByRole("button", { name: "Atualizar tela", exact: true }).first().click();
-  await expect(painel.locator("dd")).toHaveText(["1", "0", "0", "50%"]);
+  await expect(painel.locator("dd")).toHaveText(["1", "0", "0", "50,0%"]);
   falhar = true;
-  await painel.getByRole("button", { name: "Mês anterior do resumo" }).click();
+  await escolherMesNoPeriodo(page, painel, "Mês do resumo", mesPassado);
   await expect(painel.getByRole("alert")).toBeVisible();
   await expect(painel.locator("dd")).toHaveCount(0);
   await expect(painel.getByText(/Nenhuma chamada registrada/)).toHaveCount(0);
   falhar = false;
   await page.getByRole("button", { name: "Atualizar tela", exact: true }).first().click();
   await expect(painel.getByRole("alert")).toHaveCount(0);
-  await expect(painel.locator("dd")).toHaveText(["1", "0", "0", "50%"]);
+  await expect(painel.locator("dd")).toHaveText(["1", "0", "0", "50,0%"]);
+});
+
+test("enquanto o mês não chega ou falha, nenhum relatório mostra as chamadas do outro mês", async ({
+  page,
+}) => {
+  const { chamada } = await abrir(page);
+  let responder: () => void = () => undefined;
+  const espera = new Promise<void>((resolver) => {
+    responder = resolver;
+  });
+  await page.route("**/api/frequencias?mes=**", async (rota) => {
+    if (new URL(rota.request().url()).searchParams.get("mes") === mesAtual) {
+      await rota.fulfill({ json: { frequencias: [{ ...chamada, dia: `${mesAtual}-01` }] } });
+      return;
+    }
+    await espera;
+    await rota.fulfill({ status: 503, json: { error: "Falha de teste ao carregar o mês." } });
+  });
+  try {
+    await page.getByRole("button", { name: "Atualizar tela", exact: true }).first().click();
+    const grade = await selecionarRelatorio(page, "Grade");
+    await escolherTurmaNaGrade(page, /E2E Ano A/);
+    await expect(grade.getByRole("table")).toBeVisible();
+    await escolherMesNoPeriodo(page, grade, "Mês da consulta", mesPassado);
+    await expect(grade.getByRole("heading", { name: "Buscando o período" })).toBeVisible();
+    await expect(grade.getByRole("table")).toHaveCount(0);
+
+    const porAluno = await selecionarRelatorio(page, "Por aluno");
+    await expect(porAluno.getByRole("status")).toHaveText("Carregando o mês...");
+    await expect(porAluno.getByRole("listitem")).toHaveCount(0);
+
+    const historico = await selecionarRelatorio(page, "Histórico");
+    await expect(historico.getByRole("status")).toHaveText("Carregando o histórico...");
+    await expect(historico.getByRole("listitem")).toHaveCount(0);
+
+    responder();
+    await expect(historico.getByRole("alert")).toBeVisible();
+    await expect(historico.getByText("Nenhuma frequência neste mês")).toHaveCount(0);
+    await selecionarRelatorio(page, "Por aluno");
+    await expect(porAluno.getByRole("alert")).toBeVisible();
+    await expect(porAluno.getByRole("listitem")).toHaveCount(0);
+    await selecionarRelatorio(page, "Grade");
+    await expect(grade.getByRole("alert")).toBeVisible();
+    await expect(grade.getByRole("table")).toHaveCount(0);
+
+    await selecionarRelatorio(page, "Histórico");
+    await escolherMesNoPeriodo(page, historico, "Mês do histórico", mesAtual);
+    await expect(historico.getByText("1 frequência salva", { exact: true })).toBeVisible();
+  } finally {
+    responder();
+  }
 });
 
 test("descarta a resposta atrasada de um mês anterior", async ({ page }) => {
@@ -233,17 +288,16 @@ test("descarta a resposta atrasada de um mês anterior", async ({ page }) => {
     await rota.fulfill({ json: { frequencias: [{ ...chamada, dia: `${mes}-01` }] } });
   });
   try {
-    await selecionarRelatorio(page, "Histórico");
-    const historico = page.getByRole("region", { name: "Histórico de frequências", exact: true });
-    await historico.getByRole("button", { name: "Mês anterior", exact: true }).click();
+    const historico = await selecionarRelatorio(page, "Histórico");
+    await escolherMesNoPeriodo(page, historico, "Mês do histórico", mesPassado);
     await expect.poll(() => primeiraUrl).not.toBe("");
     await selecionarRelatorio(page, "Resumo");
     await expect(painel.getByRole("status")).toHaveText("Carregando resumo...");
     await expect(painel.locator("dd")).toHaveCount(0);
     await selecionarRelatorio(page, "Histórico");
-    await historico.getByRole("button", { name: "Mês anterior", exact: true }).click();
+    await escolherMesNoPeriodo(page, historico, "Mês do histórico", mesSeguinte(mesPassado, -1));
     await selecionarRelatorio(page, "Resumo");
-    await expect(painel.locator("dd")).toHaveText(["1", "0", "0", "50%"]);
+    await expect(painel.locator("dd")).toHaveText(["1", "0", "0", "50,0%"]);
     const respostaAntiga = page.waitForResponse((resposta) => resposta.url() === primeiraUrl);
     liberar();
     await (await respostaAntiga).finished();
@@ -254,7 +308,7 @@ test("descarta a resposta atrasada de um mês anterior", async ({ page }) => {
           requestAnimationFrame(() => requestAnimationFrame(() => resolver())),
         ),
     );
-    await expect(painel.locator("dd")).toHaveText(["1", "0", "0", "50%"]);
+    await expect(painel.locator("dd")).toHaveText(["1", "0", "0", "50,0%"]);
   } finally {
     liberar();
   }

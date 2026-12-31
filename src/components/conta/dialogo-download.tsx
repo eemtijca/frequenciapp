@@ -2,7 +2,7 @@
 
 // Escolha comum a todas as exportações: ZIP protegido por padrão,
 // senha apenas em memória e preparação do arquivo após confirmação.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
@@ -37,10 +37,6 @@ interface Props {
   confirmarAdmin?: boolean;
   /** Verdadeiro quando o resultado é um ZIP com vários arquivos. */
   varios?: boolean;
-  /** Escolhas próprias da exportação, mostradas antes do formato. */
-  opcoes?: (desabilitado: boolean) => ReactNode;
-  /** Recusa o envio com uma frase curta quando falta alguma escolha. */
-  validar?: () => string;
   onConcluido: (baixado: ArquivoDownload | ConjuntoDownload) => void;
 }
 
@@ -52,8 +48,6 @@ function ConteudoDownload({
   onConcluido,
   confirmarAdmin,
   varios,
-  opcoes,
-  validar,
 }: Omit<Props, "aberto">) {
   const id = useId();
   const idFormulario = `${id}-formulario`;
@@ -76,7 +70,7 @@ function ConteudoDownload({
       setErro("Informe a senha atual do administrador para baixar a cópia completa.");
       return;
     }
-    const problema = validar?.() || (protegido ? erroSenhaZip(senha, confirmacao) : "");
+    const problema = protegido ? erroSenhaZip(senha, confirmacao) : "";
     if (problema) {
       setErro(problema);
       return;
@@ -172,7 +166,6 @@ function ConteudoDownload({
         }}
       >
         <Stack spacing={2}>
-          {opcoes?.(executando)}
           {confirmarAdmin ? (
             <Campo
               id={`${id}-admin`}

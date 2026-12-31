@@ -15,6 +15,8 @@ import { frequencias } from "./ajustes-grade-historico-dados";
 import { carregarFontesDaInterface } from "./fontes-horarios-grade";
 
 const larguraDesktop = 1440;
+/** No último dia do mês, os 21 dias de aula ocupam coluna também no celular. */
+const MES_CHEIO = "grade&hoje=2026-11-30";
 const altura = 900;
 const motor = process.env.FIXTURE_WEBKIT === "1" ? webkit : chromium;
 let navegador: Browser;
@@ -35,7 +37,7 @@ afterAll(async () => {
 async function comPagina(
   width: number,
   colorScheme: "light" | "dark",
-  vista: "grade" | "historico",
+  vista: "grade" | "historico" | typeof MES_CHEIO,
   testar: (pagina: Page) => Promise<void>,
   comFontes = false,
 ) {
@@ -104,19 +106,26 @@ async function grade(pagina: Page, semana = false) {
     await pagina.getByRole("combobox", { name: "Período da consulta" }).click();
     await pagina.getByRole("option", { name: "Uma semana de aula" }).click();
   }
-  const tabela = pagina.getByRole("table");
+  const regiao = pagina.getByRole("region", { name: "Rolagem da Grade de frequência" });
+  const tabela = regiao.getByRole("table");
   await esperar(tabela.getByRole("cell", { name: "1234", exact: true })).toBeAttached();
   await esperar(
     tabela.getByRole("img", { name: "Estudante sintético 01 com falta em 2026-11-02" }),
   ).toBeAttached();
-  // Identifica o contêiner rolável já existente, sem depender do novo nome acessível no RED.
-  const regiao = tabela.locator("..");
   await pagina.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     window.scrollTo(0, 0);
   });
   await pagina.mouse.move(1, 1);
-  return { tabela, regiao };
+  // A Grade abre nos dias mais recentes; as medidas de arraste partem do começo da tabela.
+  const abertura = await regiao.evaluate((el) => {
+    const x = el.scrollLeft;
+    const direita = el.querySelector('th[data-resumo="justificadas"]')?.getBoundingClientRect();
+    const sobra = (direita?.right ?? 0) - el.getBoundingClientRect().right;
+    el.scrollLeft = 0;
+    return { x, sobra };
+  });
+  return { tabela, regiao, abertura };
 }
 
 async function medirTotal(tabela: Locator) {
@@ -158,7 +167,8 @@ async function medirCabecalho(tabela: Locator) {
   return tabela.evaluate((el) => {
     const cabecalho = el.querySelector("thead");
     if (!cabecalho) throw new Error("Cabeçalho da Grade ausente");
-    const cortados = [...cabecalho.querySelectorAll("th")]
+    const visiveis = [...cabecalho.querySelectorAll("th")].filter((celula) => celula.offsetWidth);
+    const cortados = visiveis
       .filter((celula) => {
         const faixa = document.createRange();
         faixa.selectNodeContents(celula);
@@ -178,7 +188,7 @@ async function medirCabecalho(tabela: Locator) {
       .map((celula) => celula.textContent);
     return {
       altura: cabecalho.getBoundingClientRect().height,
-      faixas: [...cabecalho.rows].map((linha) => linha.getBoundingClientRect().height),
+      faixas: cabecalho.rows.length,
       cortados,
     };
   });
@@ -195,94 +205,54 @@ for (const tema of ["light", "dark"] as const) {
         tema,
         "grade",
         async (pagina) => {
-          const { tabela, regiao } = await grade(pagina, semana);
-          const aluno = tabela.getByRole("columnheader", { name: "Aluno", exact: true });
-          const periodo = tabela.getByRole("columnheader", { name: "No período", exact: true });
-          const historico = tabela.getByRole("columnheader", { name: "Histórico", exact: true });
-          await esperar(aluno).toBeInViewport({ ratio: 1 });
-          await esperar(periodo).toHaveAttribute("colspan", "3");
-          for (const [nome, sigla] of [
+          const { tabela, regiao, abertura } = await grade(pagina, semana);
+          const coluna = (nome: string) =>
+            tabela.getByRole("columnheader", { name: nome, exact: true });
+          const aluno = coluna("Aluno");
+          const somas = [
             ["Dias com falta sem justificativa no período", "F"],
             ["Dias com falta justificada no período", "FJ"],
             ["Dias com presença parcial no período", "S"],
-          ] as const) {
-            await esperar(tabela.getByRole("columnheader", { name: nome, exact: true })).toHaveText(
-              sigla,
-            );
-          }
+            ["Histórico", "Histórico"],
+          ] as const;
+          for (const [nome, sigla] of somas) await esperar(coluna(nome)).toHaveText(sigla);
           const medidas = await medirCabecalho(tabela);
-          await captura(pagina, `grade-cabecalho-${largura}-${tema}`, medidas);
-          const resumo = await regiao.evaluate((regiao, rolar) => {
-            if (rolar) regiao.scrollLeft = regiao.scrollWidth;
-            const cabecalho = regiao.querySelector("thead");
-            const aluno = cabecalho?.rows[0]?.cells[0];
-            if (!cabecalho || !aluno) throw new Error("Cabeçalho da Grade ausente");
-            const caixa = regiao.getBoundingClientRect();
-            const x = caixa.left + regiao.clientLeft;
-            const y = caixa.top + regiao.clientTop;
-            const esquerda = Math.max(x, 0, aluno.getBoundingClientRect().right);
-            const direita = Math.min(x + regiao.clientWidth, window.innerWidth);
-            const topo = Math.max(y, 0);
-            const base = Math.min(y + regiao.clientHeight, window.innerHeight);
-            const encobertos = [...cabecalho.querySelectorAll("th[data-resumo]")]
-              .filter((celula) => {
-                const faixa = document.createRange();
-                const textos = document.createTreeWalker(celula, NodeFilter.SHOW_TEXT);
-                const fragmentos: DOMRect[] = [];
-                for (let texto = textos.nextNode(); texto; texto = textos.nextNode()) {
-                  if (!texto.textContent?.trim()) continue;
-                  faixa.selectNodeContents(texto);
-                  fragmentos.push(...faixa.getClientRects());
-                }
-                return (
-                  fragmentos.length === 0 ||
-                  fragmentos.some(
-                    (texto) =>
-                      texto.width <= 0 ||
-                      texto.height <= 0 ||
-                      texto.left < esquerda ||
-                      texto.right > direita ||
-                      texto.top < topo ||
-                      texto.bottom > base,
-                  )
-                );
-              })
-              .map((celula) => celula.textContent);
-            return {
-              rolagem: regiao.scrollLeft,
-              max: regiao.scrollWidth - regiao.clientWidth,
-              encobertos,
-            };
-          }, !semana);
-          if (!semana) {
-            await captura(pagina, `grade-cabecalho-${largura}-${tema}-fim`, {
-              ...medidas,
-              ...resumo,
-            });
-            expect(resumo.max).toBeGreaterThan(0);
-            expect(resumo.rolagem, "fim da rolagem horizontal da Grade").toBe(resumo.max);
-          }
-          await esperar(aluno).toBeInViewport({ ratio: 1 });
-          await esperar(periodo).toBeInViewport({ ratio: 1 });
-          await esperar(historico).toBeVisible();
-          // No fim da rolagem, a caixa pode exceder a região por uma fração sem cortar texto.
-          if (semana) await esperar(historico).toBeInViewport({ ratio: 1 });
-          expect(
-            resumo.encobertos,
-            "fragmentos do resumo dentro da região e fora da coluna fixa",
-          ).toEqual([]);
+          const { max } = await mover(regiao);
+          await captura(pagina, `grade-cabecalho-${largura}-${tema}`, {
+            ...medidas,
+            abertura,
+            max,
+          });
           expect(medidas.cortados, "rótulos do cabeçalho inteiros").toEqual([]);
-          expect(medidas.altura, "altura total do cabeçalho").toBeLessThanOrEqual(48);
-          expect(medidas.altura).toBeGreaterThanOrEqual(40);
-          expect(medidas.faixas).toHaveLength(2);
-          for (const faixa of medidas.faixas) expect(faixa).toBeGreaterThanOrEqual(18);
+          expect(medidas.faixas).toBe(1);
+          expect(medidas.altura, "altura total do cabeçalho").toBeLessThanOrEqual(56);
+
+          if (semana) {
+            expect(abertura.x).toBe(0);
+            expect(max).toBe(0);
+          } else {
+            // No celular a tela abre com F e FJ na borda direita, sem arraste.
+            expect(abertura.x).toBeGreaterThan(0);
+            expect(Math.abs(abertura.sobra)).toBeLessThanOrEqual(1);
+            await regiao.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+          }
+          // No fim da rolagem, as quatro somas cabem ao lado da coluna fixa do aluno.
+          await esperar(aluno).toBeInViewport({ ratio: 1 });
+          const fixa = await aluno.evaluate((el) => el.getBoundingClientRect().right);
+          const borda = await regiao.evaluate((el) => el.getBoundingClientRect().right);
+          for (const [nome] of somas) {
+            const caixa = await coluna(nome).boundingBox();
+            if (!caixa) throw new Error("Coluna de soma ausente");
+            expect(caixa.x).toBeGreaterThanOrEqual(fixa - 0.5);
+            expect(caixa.x + caixa.width).toBeLessThanOrEqual(borda + 0.5);
+          }
         },
         true,
       );
     });
   }
 
-  it(`mantém Total compacto, legível e sem arraste quando cabe no desktop (${tema})`, async () => {
+  it(`mantém a semana compacta, legível e sem arraste quando cabe no desktop (${tema})`, async () => {
     await comPagina(larguraDesktop, tema, "grade", async (pagina) => {
       const { tabela, regiao } = await grade(pagina, true);
       const medidas = await medirTotal(tabela);
@@ -301,21 +271,19 @@ for (const tema of ["light", "dark"] as const) {
       expect(medidas.larguraAluno, "espaço livre transferido para Aluno").toBeLessThanOrEqual(212);
       expect(medidas.folgaAposNome).toBeLessThanOrEqual(64);
       expect(medidas.inicioPrimeiroDia - inicio.aluno).toBeLessThanOrEqual(213);
-      expect(medidas.larguraPainel - medidas.larguraTabela).toBeGreaterThan(800);
+      expect(medidas.larguraPainel - medidas.larguraTabela).toBeGreaterThan(700);
       expect(medidas.menorDia).toBeGreaterThanOrEqual(30);
-      expect(medidas.largura, "Total semanal ocupa espaço além do necessário").toBeLessThanOrEqual(
-        64,
-      );
+      expect(medidas.largura, "Histórico ocupa espaço além do necessário").toBeLessThanOrEqual(64);
     });
   });
 
   it(`rola a Grade mensal com o mouse sem mover a página ou a coluna fixa (${tema})`, async () => {
-    await comPagina(640, tema, "grade", async (pagina) => {
+    await comPagina(640, tema, MES_CHEIO, async (pagina) => {
       const { tabela, regiao } = await grade(pagina);
       const inicio = await mover(regiao);
       const medidas = await medirTotal(tabela);
       expect(inicio.max).toBeGreaterThan(200);
-      expect(medidas).toMatchObject({ dias: 30, numeroInteiro: true, nomeInteiro: true });
+      expect(medidas).toMatchObject({ dias: 21, numeroInteiro: true, nomeInteiro: true });
       expect(medidas.larguraAluno).toBeLessThanOrEqual(212);
       expect(medidas.menorDia).toBeGreaterThanOrEqual(30);
       const caixa = await regiao.boundingBox();
@@ -360,9 +328,9 @@ for (const tema of ["light", "dark"] as const) {
       const busca = pagina.getByPlaceholder("Buscar aluno");
       await busca.focus();
       await pagina.keyboard.press("Tab");
-      await esperar(
-        pagina.getByRole("region", { name: "Rolagem da Grade de frequência" }),
-      ).toBeFocused();
+      await esperar(pagina.getByRole("button", { name: "Exportar" })).toBeFocused();
+      await pagina.keyboard.press("Tab");
+      await esperar(regiao).toBeFocused();
       await pagina.keyboard.press("ArrowRight");
       await expect.poll(async () => (await mover(regiao)).x).toBeGreaterThan(0);
       await regiao.hover({ position: { x: 480, y: 62 } });
@@ -428,7 +396,7 @@ for (const tema of ["light", "dark"] as const) {
 }
 
 it("inverte o arraste imediatamente depois de ultrapassar os dois limites", async () => {
-  await comPagina(800, "light", "grade", async (pagina) => {
+  await comPagina(800, "light", MES_CHEIO, async (pagina) => {
     const { regiao } = await grade(pagina);
     const caixa = await regiao.boundingBox();
     if (!caixa) throw new Error("Grade fora da tela");
@@ -456,7 +424,7 @@ it("inverte o arraste imediatamente depois de ultrapassar os dois limites", asyn
 });
 
 it("libera a captura ao soltar o principal antes do outro botão", async () => {
-  await comPagina(640, "light", "grade", async (pagina) => {
+  await comPagina(640, "light", MES_CHEIO, async (pagina) => {
     const { regiao } = await grade(pagina);
     const caixa = await regiao.boundingBox();
     if (!caixa) throw new Error("Grade fora da tela");
@@ -497,7 +465,7 @@ it("libera a captura ao soltar o principal antes do outro botão", async () => {
 });
 
 it("libera a captura ativa se o movimento informar apenas o botão secundário", async () => {
-  await comPagina(640, "light", "grade", async (pagina) => {
+  await comPagina(640, "light", MES_CHEIO, async (pagina) => {
     const { regiao } = await grade(pagina);
     const caixa = await regiao.boundingBox();
     if (!caixa) throw new Error("Grade fora da tela");

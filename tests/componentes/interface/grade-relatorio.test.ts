@@ -1,4 +1,4 @@
-// Grade real com totais do período, S com proporção, detalhe expansível e PDF.
+// Grade real com totais do período, S com proporção, janela do aluno e janela Exportar.
 import {
   chromium,
   expect as esperar,
@@ -36,17 +36,15 @@ async function abrirGrade(page: Page): Promise<Locator> {
   await page.goto(servidor.url);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const grade = page.getByRole("region", { name: "Grade de frequência", exact: true });
-  await esperar(
-    grade.getByRole("rowheader", { name: "Aluno A atual 1º ano A", exact: true }),
-  ).toBeVisible();
+  await esperar(grade.getByRole("rowheader", { name: "Aluno A", exact: true })).toBeVisible();
   return grade;
 }
 
 function linha(grade: Locator, nome: string): Locator {
-  return grade.getByRole("rowheader", { name: new RegExp(`^${nome} atual`) }).locator("xpath=..");
+  return grade.getByRole("rowheader", { name: nome, exact: true }).locator("xpath=..");
 }
 
-it("mostra F, FJ, S e Histórico do período e detalha as aulas", async () => {
+it("mostra F, FJ, S e Histórico do período e abre a frequência do aluno", async () => {
   const page = await navegador.newPage({
     viewport: { width: 1280, height: 900 },
     reducedMotion: "reduce",
@@ -54,11 +52,18 @@ it("mostra F, FJ, S e Histórico do período e detalha as aulas", async () => {
   });
   try {
     const grade = await abrirGrade(page);
-    await esperar(grade.locator('thead th[data-resumo="periodo"]')).toHaveText("No período");
-    await esperar(grade.locator('thead th[data-resumo="historico"]')).toHaveText("Histórico");
+    for (const [nome, sigla] of [
+      ["Dias com falta sem justificativa no período", "F"],
+      ["Dias com falta justificada no período", "FJ"],
+      ["Dias com presença parcial no período", "S"],
+      ["Histórico", "Histórico"],
+    ] as const) {
+      await esperar(grade.getByRole("columnheader", { name: nome, exact: true })).toHaveText(sigla);
+    }
 
+    // Zero fica em branco: só o que aconteceu ocupa a vista.
     const a = linha(grade, "Aluno A");
-    await esperar(a.locator('[data-resumo="faltas"]')).toHaveText("0");
+    await esperar(a.locator('[data-resumo="faltas"]')).toHaveText("");
     await esperar(a.locator('[data-resumo="justificadas"]')).toHaveText("1");
     await esperar(a.locator('[data-resumo="parciais"]')).toHaveText("1");
     await esperar(a.locator('[data-resumo="historico"]')).toHaveText("7");
@@ -69,27 +74,39 @@ it("mostra F, FJ, S e Histórico do período e detalha as aulas", async () => {
     await esperar(s).toBeVisible();
     await esperar(s).toContainText("1/3");
 
-    await a.getByRole("button", { name: "Ver faltas de Aluno A no período" }).click();
+    const abrir = a.getByRole("button", { name: "Ver faltas de Aluno A no período" });
+    await abrir.click();
+    const janela = page.getByRole("dialog", { name: "Aluno A", exact: true });
+    await esperar(janela).toHaveAccessibleDescription("1º ano A, número 1");
+    await esperar(janela.getByRole("definition")).toHaveText(["1", "1", "25,0%"]);
+    const calendario = janela.getByRole("table", { name: "Novembro" });
+    await esperar(calendario.getByRole("cell", { name: "3 , falta justificada" })).toBeVisible();
     await esperar(
-      grade.getByText("No período: 0 F, 1 FJ e 1 S em 4 dias com registro."),
+      calendario.getByRole("cell", { name: "4 , falta em parte das aulas" }),
     ).toBeVisible();
-    await esperar(grade.getByText("03/11/2026")).toBeVisible();
-    await esperar(grade.getByText("Todas as aulas (3)")).toBeVisible();
-    await esperar(grade.getByText("Justificativa: Doente")).toBeVisible();
-    await esperar(grade.getByText("1 de 3: 1ª aula · 07:00 às 07:50")).toBeVisible();
-    await grade.getByRole("button", { name: "Recolher faltas de Aluno A no período" }).click();
-    await esperar(grade.getByText("03/11/2026")).toHaveCount(0);
+    await esperar(janela.getByRole("list", { name: "Faltas" }).getByRole("listitem")).toHaveText([
+      "Quarta, 4Faltou a 1 de 3 aulas: 1ªSem justificativa",
+      "Terça, 3Doente",
+    ]);
+    await esperar(janela).toContainText(
+      "Desde 01/01/2026: 7 faltas (2 justificadas) em 100 dias letivos.",
+    );
+    await page.keyboard.press("Escape");
+    await esperar(janela).toHaveCount(0);
+    await esperar(abrir).toBeFocused();
 
-    const c = linha(grade, "Aluno C");
-    await c.getByRole("button", { name: "Ver faltas de Aluno C no período" }).click();
-    await esperar(grade.getByText("Sem faltas no período.")).toBeVisible();
-    await grade.getByRole("button", { name: "Recolher faltas de Aluno C no período" }).click();
+    await linha(grade, "Aluno C")
+      .getByRole("button", { name: "Ver faltas de Aluno C no período" })
+      .click();
+    const semFaltas = page.getByRole("dialog", { name: "Aluno C", exact: true });
+    await esperar(semFaltas.getByRole("definition")).toHaveText(["0", "0", "0,0%"]);
+    await esperar(semFaltas.getByRole("list")).toHaveCount(0);
   } finally {
     await page.close();
   }
 });
 
-it("abre o diálogo do relatório em PDF", async () => {
+it("reúne as saídas em Exportar e devolve o foco ao botão", async () => {
   const page = await navegador.newPage({
     viewport: { width: 390, height: 844 },
     reducedMotion: "reduce",
@@ -97,27 +114,41 @@ it("abre o diálogo do relatório em PDF", async () => {
   });
   try {
     const grade = await abrirGrade(page);
-    await grade.getByRole("button", { name: "Emitir relatório em PDF da turma de origem" }).click();
-    const dialogo = page.getByRole("dialog", { name: "Preparar download" });
-    await esperar(dialogo).toBeVisible();
-    await esperar(dialogo.getByLabel("ZIP protegido por senha")).toBeChecked();
-    await dialogo.getByRole("button", { name: "Cancelar" }).click();
-    await esperar(dialogo).toHaveCount(0);
-    await grade
-      .getByRole("button", { name: "Emitir folha de frequência em PDF da turma de origem" })
-      .click();
-    const folha = page.getByRole("dialog", { name: "Preparar download" });
-    await esperar(folha).toBeVisible();
-    await esperar(folha.getByLabel("ZIP protegido por senha")).toBeChecked();
-    // No modo Mês, a folha oferece o alcance e exige confirmar o mês aberto.
-    await esperar(folha.getByRole("radio", { name: /^Esta turma/ })).toBeChecked();
-    await folha.getByRole("button", { name: "Baixar ZIP protegido" }).click();
-    await esperar(folha.getByText("Confirme a geração da folha parcial.")).toBeVisible();
-    await folha.getByRole("radio", { name: "Todas as turmas" }).check();
-    await folha.getByLabel("Arquivo original sem senha").waitFor({ state: "detached" });
-    await esperar(folha.getByLabel("ZIP sem senha")).toBeVisible();
-    await folha.getByRole("button", { name: "Cancelar" }).click();
-    await esperar(folha).toHaveCount(0);
+    const exportar = grade.getByRole("button", { name: "Exportar", exact: true });
+    const escolha = page.getByRole("dialog", { name: "Exportar novembro" });
+    const download = page.getByRole("dialog", { name: "Preparar download" });
+    const continuar = escolha.getByRole("button", { name: "Continuar" });
+
+    await exportar.click();
+    await esperar(escolha).toHaveAccessibleDescription("1º ano A");
+    await esperar(escolha.getByRole("radio")).toHaveCount(3);
+    await escolha.getByRole("radio", { name: /^Relatório da grade/ }).check();
+    // Só a folha pergunta o alcance e o mês aberto.
+    await esperar(escolha.getByRole("group", { name: "Turmas na folha" })).toHaveCount(0);
+    await continuar.click();
+    await esperar(download.getByLabel("ZIP protegido por senha")).toBeChecked();
+    await download.getByRole("button", { name: "Cancelar" }).click();
+    await esperar(download).toHaveCount(0);
+    await esperar(exportar).toBeFocused();
+
+    await exportar.click();
+    await esperar(escolha.getByRole("radio", { name: /^Folha mensal/ })).toBeChecked();
+    await esperar(escolha.getByRole("button", { name: "Só 1º A" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await continuar.click();
+    await esperar(escolha.getByText("Confirme a geração da folha parcial.")).toBeVisible();
+    await escolha.getByLabel("O mês ainda está aberto. Gerar a folha parcial.").check();
+    await esperar(escolha.getByText("Confirme a geração da folha parcial.")).toHaveCount(0);
+    await escolha.getByRole("button", { name: "Todas as turmas" }).click();
+    await continuar.click();
+    // Várias folhas só saem em ZIP.
+    await esperar(download.getByLabel("ZIP sem senha")).toBeVisible();
+    await esperar(download.getByLabel("Arquivo original sem senha")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await esperar(download).toHaveCount(0);
+    await esperar(exportar).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   } finally {
     await page.close();

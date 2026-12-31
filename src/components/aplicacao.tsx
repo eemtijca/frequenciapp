@@ -68,9 +68,7 @@ import {
 import { FolhaMais } from "@/components/layout/folha-mais";
 import {
   construirContextoFolhaMais,
-  manterLeituraDoMesCorrente,
   type DestinoFolhaMais,
-  type LeituraMensalDeFrequencias,
 } from "@/components/layout/contexto-folha-mais";
 import VistaFrequencia from "@/components/chamada/vista-frequencia";
 import VistaChamadaParcial from "@/components/chamada-parcial/vista-frequencia-parcial";
@@ -255,15 +253,14 @@ export default function Aplicacao({
   );
   const [alunos, setAlunos] = useState<Aluno[]>(alunosIniciais);
   const mesCorrente = diaCorrente.slice(0, 7);
-  const [frequencias, setFrequencias] = useState<Frequencia[]>(frequenciasIniciais);
-  const [leituraDaFolha, setLeituraDaFolha] = useState<LeituraMensalDeFrequencias | null>(() => ({
-    mes: mesCorrente,
-    frequencias: frequenciasIniciais,
-  }));
+  // Cada mês guarda a própria leitura: nenhuma tela mostra as chamadas de um mês no lugar de outro.
+  const [frequenciasPorMes, setFrequenciasPorMes] = useState<Record<string, Frequencia[]>>({
+    [mesCorrente]: frequenciasIniciais,
+  });
   const [carregandoFrequencias, setCarregandoFrequencias] = useState(false);
   const [erroFrequencias, setErroFrequencias] = useState("");
   const pedidoFrequencias = useRef(0);
-  const pedidoDoMesCorrente = useRef(0);
+  const ultimoPedidoDoMes = useRef<Record<string, number>>({});
   const {
     registros: saidas,
     leitura: leituraSaidasMensais,
@@ -276,6 +273,7 @@ export default function Aplicacao({
   const [resumo, setResumo] = useState<ResumoAcumulado | null>(resumoInicial);
   const [versaoFrequencias, setVersaoFrequencias] = useState(0);
   const [mes, setMes] = useState(mesCorrente);
+  const frequencias = frequenciasPorMes[mes] ?? null;
   const [alvo, setAlvo] = useState<DestinoNavegacao["alvoChamada"]>();
   const [alvoParcial, setAlvoParcial] = useState<DestinoNavegacao["alvoParcial"]>();
   const [pendencias, setPendencias] = useState<Visao[]>([]);
@@ -390,8 +388,7 @@ export default function Aplicacao({
     );
   }, [configuracoes.barraInferior, visoes, usuario.papel]);
 
-  const frequenciasDaFolha =
-    leituraDaFolha?.mes === mesCorrente ? leituraDaFolha.frequencias : null;
+  const frequenciasDaFolha = frequenciasPorMes[mesCorrente] ?? null;
   const contextoFolha = useMemo(
     () =>
       construirContextoFolhaMais({
@@ -518,23 +515,17 @@ export default function Aplicacao({
   const recarregarFrequencias = useCallback(
     async (novoMes: string) => {
       const pedido = ++pedidoFrequencias.current;
-      if (novoMes === mesCorrente) pedidoDoMesCorrente.current = pedido;
+      ultimoPedidoDoMes.current[novoMes] = pedido;
       setMes(novoMes);
       setCarregandoFrequencias(true);
       setErroFrequencias("");
       try {
         const dados = await pedir<{ frequencias: Frequencia[] }>(`/api/frequencias?mes=${novoMes}`);
-        // Uma consulta a outro mês não invalida a última leitura de hoje, mesmo se chegar antes.
-        if (pedido === pedidoFrequencias.current || pedido === pedidoDoMesCorrente.current) {
-          setLeituraDaFolha((anterior) =>
-            manterLeituraDoMesCorrente(anterior, mesCorrente, {
-              mes: novoMes,
-              frequencias: dados.frequencias,
-            }),
-          );
+        // Uma consulta a outro mês não invalida a última leitura deste, mesmo se chegar antes.
+        if (pedido === ultimoPedidoDoMes.current[novoMes]) {
+          setFrequenciasPorMes((lidas) => ({ ...lidas, [novoMes]: dados.frequencias }));
         }
         if (pedido !== pedidoFrequencias.current) return;
-        setFrequencias(dados.frequencias);
         setVersaoFrequencias((valor) => valor + 1);
         try {
           const resumoDados = await pedir<{ resumo: ResumoAcumulado }>(
@@ -555,7 +546,7 @@ export default function Aplicacao({
         if (pedido === pedidoFrequencias.current) setCarregandoFrequencias(false);
       }
     },
-    [diaCorrente, mesCorrente, avisarErro],
+    [diaCorrente, avisarErro],
   );
 
   // Troca de mês nos relatórios recarrega frequências e saídas juntas.

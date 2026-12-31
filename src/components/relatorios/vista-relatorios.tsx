@@ -37,7 +37,8 @@ interface Props {
   series: Serie[];
   turmas: Turma[];
   alunos: Aluno[];
-  frequencias: Frequencia[];
+  /** Chamadas do mês escolhido; nulo até a primeira leitura dele. */
+  frequencias: Frequencia[] | null;
   /** Calendário usado pela folha mensal para avisar dia letivo sem chamada. */
   feriados?: Feriado[];
   periodosLetivos?: PeriodoLetivo[];
@@ -53,6 +54,8 @@ interface Props {
   onAbrir: (dia: string, turmaId: string) => void;
   onRecarregar: (mes: string) => Promise<void>;
 }
+
+const SEM_FREQUENCIAS: Frequencia[] = [];
 
 export default function VistaRelatorios({
   destino,
@@ -99,7 +102,7 @@ export default function VistaRelatorios({
             series={series}
             turmas={turmas}
             alunos={alunos}
-            frequencias={frequencias}
+            frequencias={frequencias ?? SEM_FREQUENCIAS}
             bloqueado={bloqueado}
             carregando={carregando}
             erro={erro}
@@ -114,6 +117,7 @@ export default function VistaRelatorios({
         <ProvedorVisibilidadeGraficos visivel={destino === "historico"}>
           <VistaHistorico
             frequencias={frequencias}
+            erro={erro}
             turmas={turmas}
             series={series}
             mes={mes}
@@ -134,6 +138,7 @@ export default function VistaRelatorios({
           <VistaGrade
             alunos={alunos}
             frequencias={frequencias}
+            erro={erro}
             feriados={feriados}
             periodosLetivos={periodosLetivos}
             resumo={resumo}
@@ -157,11 +162,12 @@ export default function VistaRelatorios({
         <ProvedorVisibilidadeGraficos visivel={destino === "aluno"}>
           <PorAluno
             alunos={alunos}
-            series={series}
             turmas={turmas}
             frequencias={frequencias}
+            erro={erro}
             saidas={saidas}
             resumo={resumo}
+            justificativas={justificativas}
             mes={mes}
             mesCorrente={mesCorrente}
             onMes={onMes}

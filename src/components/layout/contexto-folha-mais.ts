@@ -122,19 +122,6 @@ export interface EntradaContextoFolhaMais {
   visoesNaBarra?: readonly Visao[];
 }
 
-export interface LeituraMensalDeFrequencias {
-  mes: string;
-  frequencias: readonly Frequencia[];
-}
-
-export function manterLeituraDoMesCorrente(
-  anterior: LeituraMensalDeFrequencias | null,
-  mesCorrente: string,
-  leitura: LeituraMensalDeFrequencias,
-): LeituraMensalDeFrequencias | null {
-  return leitura.mes === mesCorrente ? leitura : anterior;
-}
-
 function rotuloDaData(dia: string): string {
   const data = new Date(`${dia}T12:00:00`);
   const bruto = new Intl.DateTimeFormat("pt-BR", {

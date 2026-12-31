@@ -1,7 +1,15 @@
 // Regras puras da folha mensal: recorte aos dias com chamada, rótulos, nomes de
 // arquivo, situação do mês e dias letivos sem registro.
-import { bloqueioDoPeriodo, type PeriodoLetivo } from "@/domain/calendario-letivo";
-import { diasDoMes, nomeDoMes, rotuloData } from "@/domain/frequencia";
+import { bloqueioDoPeriodo, type Feriado, type PeriodoLetivo } from "@/domain/calendario-letivo";
+import {
+  diasDoMes,
+  montarGrade,
+  nomeDoMes,
+  type Aluno,
+  type Frequencia,
+  type Horario,
+  type Turma,
+} from "@/domain/frequencia";
 import { diasDaPlanilhaMensal } from "@/domain/planilha-mensal";
 import type { RelatorioGrade } from "@/domain/relatorio-grade";
 
@@ -92,7 +100,53 @@ export function diasLetivosSemChamada({
   );
 }
 
-/** Data curta usada no rodapé e nos avisos (dd/mm). */
-export function diaEMes(dia: string): string {
-  return rotuloData(dia).slice(0, 5);
+/** O que falta na folha de uma turma, dito antes de gerar. */
+export interface AvisoDaFolha {
+  turma: string;
+  /** Sem nenhuma chamada no mês, a turma fica sem folha. */
+  semFolha: boolean;
+  diasSemChamada: string[];
+}
+
+/** Turmas com dia letivo sem chamada. A que não tem chamada nem aluno ativo não interessa. */
+export function avisosDaFolhaMensal({
+  mes,
+  hoje,
+  turmas,
+  alunos,
+  frequencias,
+  horarios,
+  feriados = [],
+  periodos = [],
+}: {
+  mes: string;
+  hoje: string;
+  turmas: readonly Pick<Turma, "id" | "rotulo">[];
+  alunos: readonly Aluno[];
+  frequencias: readonly Frequencia[];
+  horarios: Horario[];
+  feriados?: readonly Feriado[];
+  periodos?: readonly PeriodoLetivo[];
+}): AvisoDaFolha[] {
+  const dias = diasDoMes(mes);
+  const doMes = frequencias.filter(({ dia }) => dia.startsWith(mes));
+  const registrados = [...new Set(doMes.map(({ dia }) => dia))];
+  return turmas.flatMap((turma) => {
+    const daTurma = alunos.filter((aluno) => aluno.turmaOriginalId === turma.id);
+    const { linhas } = montarGrade(daTurma, doMes, dias, horarios);
+    const diasComChamada = dias.filter((dia) => linhas.some(({ marcas }) => marcas[dia]));
+    const semFolha = diasComChamada.length === 0;
+    if (semFolha && !daTurma.some(({ ativo }) => ativo)) return [];
+    const diasSemChamada = diasLetivosSemChamada({
+      mes,
+      hoje,
+      diasComChamada,
+      sabadosLetivos: registrados,
+      feriados: feriados.map(({ dia }) => dia),
+      periodos,
+    });
+    return semFolha || diasSemChamada.length > 0
+      ? [{ turma: turma.rotulo, semFolha, diasSemChamada }]
+      : [];
+  });
 }

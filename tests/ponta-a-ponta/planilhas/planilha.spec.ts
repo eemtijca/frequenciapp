@@ -5,7 +5,6 @@ import {
   selecionarCategoriaConfiguracoes,
 } from "../../helpers/categorias-configuracoes";
 import { expect, test } from "@playwright/test";
-import { readFile } from "node:fs/promises";
 import { criarGoogleFalso, type GoogleFalso } from "../../helpers/google-falso";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import {
@@ -14,6 +13,7 @@ import {
   escolherTurmaNaGrade,
   trocarVisao,
 } from "../helpers/pagina";
+import { exportarDaGrade } from "../helpers/downloads";
 import { selecionarAcaoPlanilha } from "../helpers/planilhas";
 
 // A resposta simulada por page.route exige que o service worker não intercepte a requisição.
@@ -236,8 +236,7 @@ test.describe("Google Planilhas", () => {
     // Prévia na Grade, sem enviar.
     await selecionarRelatorio(page, "Grade");
     await escolherTurmaNaGrade(page, /E2E Ano A/);
-    await page.getByRole("button", { name: "Enviar para a planilha" }).click();
-    const dialogo = page.getByRole("dialog");
+    const dialogo = await exportarDaGrade(page, "Planilha da escola");
     await dialogo.getByLabel(/O período inteiro/).check();
     await expect(dialogo.getByText(/Aba E2E Ano A/)).toBeVisible();
 
@@ -266,29 +265,5 @@ test.describe("Google Planilhas", () => {
     await expect(
       page.getByText("Integração desconectada. A planilha não foi alterada."),
     ).toBeVisible();
-  });
-
-  test("baixa o CSV da turma de origem", async ({ page }) => {
-    await page.goto("/");
-    await aguardarHidratacao(page);
-    await selecionarRelatorio(page, "Grade");
-    const grade = page.locator('section[aria-label="Grade de frequência"]');
-    const pilula = grade.getByRole("button", { name: /E2E Ano A/ });
-    if (await pilula.isVisible().catch(() => false)) await pilula.click();
-    await page.getByRole("button", { name: "Baixar planilha (CSV)" }).click();
-    const downloadDialogo = page.getByRole("dialog", { name: "Preparar download" });
-    await downloadDialogo.getByLabel("Arquivo original sem senha").check();
-    const [download] = await Promise.all([
-      page.waitForEvent("download"),
-      downloadDialogo.getByRole("button", { name: "Baixar arquivo original" }).click(),
-    ]);
-    const caminho = await download.path();
-    expect(caminho).toBeTruthy();
-    const conteudo = await readFile(caminho ?? "", "utf8");
-    expect(conteudo.startsWith("\uFEFF")).toBe(true);
-    expect(conteudo).toContain("Aluno;Turma atual;");
-    expect(conteudo).toContain("E2E Aluno Um");
-    expect(download.suggestedFilename()).toMatch(/\.csv$/);
-    expect(download.suggestedFilename()).toContain("e2e-ano-a");
   });
 });

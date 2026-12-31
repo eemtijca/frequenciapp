@@ -17,15 +17,19 @@ import {
   normalizar,
   rotuloDiaSemana,
 } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
 import { Simbolo } from "../../ui/mui/simbolo";
-import { NavegacaoMes } from "@/components/ui/navegacao-periodo";
+import { EsperaDoConteudo } from "@/components/ui/mui/texto-de-carregamento";
+import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 
 interface Props {
-  frequencias: Frequencia[];
+  /** Nulo até a primeira leitura do mês. */
+  frequencias: Frequencia[] | null;
+  erro?: string | null;
   turmas: Turma[];
   series: Serie[];
   mes: string;
@@ -48,6 +52,7 @@ function rotuloDia(dia: string): { numero: string; mesAno: string; semana: strin
 
 export default function VistaHistorico({
   frequencias,
+  erro,
   turmas,
   series,
   mes,
@@ -61,7 +66,7 @@ export default function VistaHistorico({
   const [busca, setBusca] = useState("");
   const [serieFiltro, setSerieFiltro] = useState("");
 
-  const ordenadas = [...frequencias].sort(
+  const ordenadas = [...(frequencias ?? [])].sort(
     (a, b) =>
       b.dia.localeCompare(a.dia) ||
       rotuloTurma(b.turmaId).localeCompare(rotuloTurma(a.turmaId), "pt-BR"),
@@ -83,15 +88,18 @@ export default function VistaHistorico({
       aria-label="Histórico de frequências"
       sx={{ display: "flex", flexDirection: "column", gap: 2, pb: 3, minWidth: 0 }}
     >
-      <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
-        <NavegacaoMes
+      <Box
+        sx={{ display: "grid", gridTemplateColumns: { md: "232px minmax(0, 1fr)" }, gap: "12px" }}
+      >
+        <SeletorPeriodo
           id="mes-historico"
+          modo="mes"
           valor={mes}
           max={mesCorrente}
           rotuloAcessivel="Mês do histórico"
           onValor={onMes}
         />
-        {frequencias.length > 0 ? (
+        {ordenadas.length > 0 ? (
           <BarraBusca
             id="busca-historico"
             valor={busca}
@@ -99,7 +107,7 @@ export default function VistaHistorico({
             placeholder="Buscar por turma, dia ou autoria"
           />
         ) : null}
-      </Stack>
+      </Box>
 
       {series.length > 0 ? (
         <GrupoOpcoes
@@ -121,7 +129,13 @@ export default function VistaHistorico({
         />
       ) : null}
 
-      {frequencias.length === 0 ? (
+      {!frequencias ? (
+        erro ? (
+          <AlertaCompacto variante="erro_interno" descricao={erro} tamanho="linha" />
+        ) : (
+          <EsperaDoConteudo texto="Carregando o histórico..." />
+        )
+      ) : frequencias.length === 0 ? (
         <EstadoVazio
           icone={<Simbolo nome="history" />}
           titulo="Nenhuma frequência neste mês"
@@ -130,7 +144,7 @@ export default function VistaHistorico({
       ) : (
         <Stack spacing={1}>
           <Typography variant="body2" aria-live="polite" sx={{ color: "text.secondary" }}>
-            {`${filtradas.length} ${filtradas.length === 1 ? "frequência salva" : "frequências salvas"}`}
+            {contar(filtradas.length, "frequência salva", "frequências salvas")}
           </Typography>
           {filtradas.length === 0 ? (
             <EstadoVazio
@@ -158,19 +172,11 @@ export default function VistaHistorico({
                   const resumo =
                     frequencia.faltas.length === 0
                       ? "Todos presentes"
-                      : `${frequencia.faltas.length} ${
-                          frequencia.faltas.length === 1 ? "falta" : "faltas"
-                        }${
-                          justificadas > 0
-                            ? ` · ${justificadas} ${
-                                justificadas === 1 ? "justificada" : "justificadas"
-                              }`
-                            : ""
+                      : `${contar(frequencia.faltas.length, "falta")}${
+                          justificadas > 0 ? ` · ${contar(justificadas, "justificada")}` : ""
                         }${
                           parciais > 0
-                            ? ` · ${parciais} ${
-                                parciais === 1 ? "saída parcial" : "saídas parciais"
-                              }`
+                            ? ` · ${contar(parciais, "saída parcial", "saídas parciais")}`
                             : ""
                         }`;
                   const autoria =

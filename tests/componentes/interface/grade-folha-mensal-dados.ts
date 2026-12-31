@@ -1,64 +1,43 @@
-// Massa determinística com duas turmas para os caminhos de download da folha mensal.
+// Massa determinística da folha mensal: as turmas A e B têm chamada no mês, a C não tem nenhuma
+// e a D só tem quem já saiu da escola.
 import type { Aluno, Frequencia, Horario, Turma } from "@/domain/frequencia";
 
 export const HOJE = "2026-11-06";
 export const MES = "2026-11";
 
-function gradeDaTurma(turmaId: string): Horario[] {
-  return [
-    {
-      id: `aula-${turmaId}`,
-      turmaId,
-      ordem: 1,
-      inicio: "07:00",
-      fim: "07:50",
-      diasSemana: [1, 2, 3, 4, 5],
-      ativo: true,
-    },
-  ];
-}
-
-export const turmas: Turma[] = [
-  {
-    id: "turma-a",
-    serieId: "serie-1",
-    nome: "A",
-    rotulo: "1º ano A",
-    serieNome: "1º ano",
-    horarios: gradeDaTurma("turma-a"),
-  },
-  {
-    id: "turma-b",
-    serieId: "serie-1",
-    nome: "B",
-    rotulo: "1º ano B",
-    serieNome: "1º ano",
-    horarios: gradeDaTurma("turma-b"),
-  },
-];
-
-export const alunos: Aluno[] = [
-  {
-    id: "aluno-a",
-    nome: "Aluno A",
-    turmaId: "turma-a",
-    turmaOriginalId: "turma-a",
+export const turmas: Turma[] = ["A", "B", "C", "D"].map((nome) => {
+  const id = `turma-${nome.toLowerCase()}`;
+  const aula: Horario = {
+    id: `aula-${id}`,
+    turmaId: id,
     ordem: 1,
+    inicio: "07:00",
+    fim: "07:50",
+    diasSemana: [1, 2, 3, 4, 5],
     ativo: true,
-  },
-  {
-    id: "aluno-b",
-    nome: "Aluno B",
-    turmaId: "turma-b",
-    turmaOriginalId: "turma-b",
-    ordem: 1,
-    ativo: true,
-  },
-];
+  };
+  return {
+    id,
+    serieId: "serie-1",
+    nome,
+    rotulo: `1º ano ${nome}`,
+    serieNome: "1º ano",
+    horarios: [aula],
+  };
+});
+
+export const alunos: Aluno[] = turmas.map(({ id, nome }) => ({
+  id: `aluno-${nome.toLowerCase()}`,
+  nome: `Aluno ${nome}`,
+  turmaId: id,
+  turmaOriginalId: id,
+  ordem: 1,
+  ativo: nome !== "D",
+}));
 
 const DIAS = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"];
 
-export const frequencias: Frequencia[] = turmas.flatMap((turma) =>
+export const frequencias: Frequencia[] = turmas.slice(0, 2).flatMap((turma) =>
   DIAS.map((dia) => ({
     dia,
     turmaId: turma.id,

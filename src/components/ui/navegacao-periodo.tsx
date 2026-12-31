@@ -47,23 +47,17 @@ export function EntreSetas({
 }
 
 /** Mês da tela: cada seta anda um mês, sem passar de `max`. */
-export function NavegacaoMes({
-  complemento = "",
-  ...seletor
-}: SeletorProps & {
-  /** Distingue as setas quando a página tem mais de uma data: " do resumo". */
-  complemento?: string;
-}) {
+export function NavegacaoMes(seletor: SeletorProps) {
   const { valor, max, disabled, onValor } = seletor;
   return (
     <EntreSetas
       anterior={{
-        rotulo: `Mês anterior${complemento}`,
+        rotulo: "Mês anterior",
         disabled,
         onClick: () => onValor(mesSeguinte(valor, -1)),
       }}
       seguinte={{
-        rotulo: `Mês seguinte${complemento}`,
+        rotulo: "Mês seguinte",
         disabled: disabled || valor >= max,
         onClick: () => onValor(mesSeguinte(valor, 1)),
       }}

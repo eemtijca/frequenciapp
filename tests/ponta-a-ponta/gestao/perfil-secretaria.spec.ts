@@ -1,16 +1,18 @@
 // Perfil Secretaria: a administração cria a conta na Equipe e a Secretaria abre o aplicativo reduzido, só com o
 // Painel e, em Relatórios, a Grade e o Por aluno, sem caminho para chamada, avisos, cadastros nem gestão.
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { definirProvasNaNavegacao } from "../helpers/configuracoes";
 import { escolherDomingo, ultimoDomingo } from "../helpers/calendario-historico";
+import { baixarZipProtegido, escolherSaidaDaGrade, exportarDaGrade } from "../helpers/downloads";
 import { hashearSenha } from "../../../src/infra/auth/hash";
 import {
   abrirFolhaMais,
   abrirMenuConta,
   abrirNavegacao,
   aguardarHidratacao,
+  escolherTurmaNaGrade,
   trocarVisao,
 } from "../helpers/pagina";
 
@@ -47,36 +49,6 @@ test.afterAll(async () => {
   await limpar();
   await limparMassaE2E();
 });
-
-async function abrirGradeDaSecretaria(page: Page): Promise<Locator> {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  const nav = await abrirNavegacao(page);
-  await nav.getByRole("button", { name: "Relatórios", exact: true }).click();
-  await nav.getByRole("button", { name: "Grade", exact: true }).click();
-  const grade = page.getByRole("region", { name: "Grade de frequência", exact: true });
-  await expect(grade).toBeVisible();
-  const turma = grade.getByRole("button", { name: /E2E Ano A/ });
-  if (await turma.isVisible().catch(() => false)) {
-    await turma.evaluate((elemento: HTMLElement) => elemento.click());
-  }
-  await expect(grade.getByRole("button", { name: "Baixar planilha (CSV)" })).toBeEnabled();
-  return grade;
-}
-
-async function baixarDaGrade(page: Page, grade: Locator, botao: string) {
-  await grade.getByRole("button", { name: botao }).click();
-  const dialogo = page.getByRole("dialog", { name: "Preparar download" });
-  await expect(dialogo).toBeVisible();
-  await dialogo.getByLabel("Senha do ZIP", { exact: true }).fill(senhaZip);
-  await dialogo.getByLabel("Confirmar senha do ZIP").fill(senhaZip);
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    dialogo.getByRole("button", { name: "Baixar ZIP protegido" }).click(),
-  ]);
-  return download;
-}
 
 test("a administração cria a Secretaria na Equipe e a lista mostra o papel", async ({ page }) => {
   await page.goto("/");
@@ -217,7 +189,6 @@ test.describe("aplicativo reduzido da Secretaria", () => {
     await expect(
       page.getByRole("region", { name: "Grade de frequência", exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Enviar para a planilha" })).toHaveCount(0);
     await nav.getByRole("button", { name: "Por aluno", exact: true }).click();
     await expect(
       page.getByRole("region", { name: "Relatório por aluno", exact: true }),
@@ -259,30 +230,37 @@ test.describe("aplicativo reduzido da Secretaria", () => {
     await expect(resumo.locator('[data-secao="resumo-pendenciasSeduc"]')).toHaveCount(0);
   });
 
-  test("baixa o CSV da Grade sem requisição recusada", async ({ page }) => {
+  test("baixa o CSV e o PDF da Grade, sem o envio à planilha nem requisição recusada", async ({
+    page,
+  }) => {
     const registros: number[] = [];
     page.on("response", (resposta) => {
       if (new URL(resposta.url()).pathname === "/api/exportacoes/registro") {
         registros.push(resposta.status());
       }
     });
-    const grade = await abrirGradeDaSecretaria(page);
-    const download = await baixarDaGrade(page, grade, "Baixar planilha (CSV)");
-    expect(download.suggestedFilename()).toBe("frequenciapp-grade.zip");
-    expect(registros).toEqual([200]);
-  });
-
-  test("baixa o PDF da Grade sem requisição recusada", async ({ page }) => {
-    const registros: number[] = [];
-    page.on("response", (resposta) => {
-      if (new URL(resposta.url()).pathname === "/api/exportacoes/registro") {
-        registros.push(resposta.status());
-      }
-    });
-    const grade = await abrirGradeDaSecretaria(page);
-    const download = await baixarDaGrade(page, grade, "Emitir relatório em PDF da turma de origem");
-    expect(download.suggestedFilename()).toBe("frequenciapp-relatorio.zip");
-    expect(registros).toEqual([200]);
+    // Mesmo com a planilha ativa, quem só consulta não recebe a opção de enviar.
+    await page.route("**/api/planilha/estado", (rota) =>
+      rota.fulfill({ json: { estado: { ativa: true, podeEnviar: true, modo: "completo" } } }),
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    const nav = await abrirNavegacao(page);
+    await nav.getByRole("button", { name: "Relatórios", exact: true }).click();
+    await nav.getByRole("button", { name: "Grade", exact: true }).click();
+    await escolherTurmaNaGrade(page, /^E2E Ano A$/);
+    for (const [saida, zip] of [
+      ["Arquivo CSV", "frequenciapp-grade.zip"],
+      ["Relatório da grade", "frequenciapp-relatorio.zip"],
+    ] as const) {
+      const download = await baixarZipProtegido(await exportarDaGrade(page, saida), senhaZip);
+      expect(download.suggestedFilename()).toBe(zip);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+    expect(registros).toEqual([200, 200]);
+    const janela = await escolherSaidaDaGrade(page, "Folha mensal");
+    await expect(janela.getByRole("radio")).toHaveCount(3);
+    await expect(janela.getByRole("radio", { name: /^Planilha da escola/ })).toHaveCount(0);
   });
 
   test("com a área ligada, a gaveta inclui Provas", async ({ page }) => {

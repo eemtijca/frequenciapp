@@ -206,10 +206,12 @@ it.each([320, 360, 904, 905])(
           .getByText("Novembro", { exact: true })
           .evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
-      if (largura === 320) expect(m.serie.bottom).toBeLessThan(m.turma.y);
+      // No celular, o mês ocupa a linha de cima e Série e Turma dividem a de baixo.
+      if (largura < 640) expect(m.mes.bottom).toBeLessThan(m.serie.y);
+      expect(m.serie.y).toBeCloseTo(m.turma.y, 0);
       await mes.focus();
       await pagina.keyboard.press("Tab");
-      await esperar(serie).toBeFocused(); // A seta seguinte, desabilitada no mês máximo, não recebe foco.
+      await esperar(serie).toBeFocused();
       await pagina.keyboard.press("Tab");
       await esperar(turma).toBeFocused();
     });
@@ -287,7 +289,7 @@ it("alterna comparação e escopo, encadeia série/turma e respeita o mês máxi
     const menu = pagina.getByRole("listbox");
     await esperar(menu.getByRole("option")).toHaveText(["Todas as turmas", turmaC.rotulo]);
     await menu.getByRole("option", { name: turmaC.rotulo }).click();
-    await esperar(resumo.locator("dd")).toHaveText(["12", "0", "0", "100%"]);
+    await esperar(resumo.locator("dd")).toHaveText(["12", "0", "0", "100,0%"]);
     await esperar(
       resumo.getByRole("region", { name: regioes.turmas }).getByRole("listitem"),
     ).toContainText("12 faltas em 12 registros");
@@ -297,19 +299,18 @@ it("alterna comparação e escopo, encadeia série/turma e respeita o mês máxi
     await esperar(grupos).toHaveCount(2);
     await esperar(grupos.nth(0)).toContainText("2 faltas em 11 registros");
     await esperar(grupos.nth(1)).toContainText("12 faltas em 12 registros");
-    const anterior = resumo.getByRole("button", { name: "Mês anterior do resumo" });
-    const seguinte = resumo.getByRole("button", { name: "Mês seguinte do resumo" });
-    await esperar(seguinte).toBeDisabled();
-    await anterior.click();
-    await esperar(
-      resumo.getByRole("button", { name: /^Mês do resumo: Outubro de 2026/ }),
-    ).toBeVisible();
+    const calendario = pagina.getByRole("dialog", { name: "Mês do resumo", exact: true });
+    await resumo.getByRole("button", { name: mesAtual }).click();
+    await esperar(calendario.getByRole("button", { name: "Dezembro", exact: true })).toBeDisabled();
+    await calendario.getByRole("button", { name: "Outubro", exact: true }).click();
+    const outubro = resumo.getByRole("button", { name: /^Mês do resumo: Outubro de 2026/ });
+    await esperar(outubro).toBeFocused();
     await esperar(resumo.getByText(/Nenhuma chamada registrada/)).toBeVisible();
     await esperar(resumo.locator("dd")).toHaveText(["0", "0", "0", "Sem registro"]);
     await esperar(grupos).toHaveCount(0);
-    await seguinte.click();
-    await esperar(resumo.getByRole("button", { name: mesAtual })).toBeVisible();
-    await esperar(seguinte).toBeDisabled();
+    await outubro.click();
+    await calendario.getByRole("button", { name: "Este mês", exact: true }).click();
+    await esperar(resumo.getByRole("button", { name: mesAtual })).toBeFocused();
     await esperar(grupos).toHaveCount(2);
   });
 });
@@ -337,7 +338,7 @@ it("abre dados diários por teclado, com alvo amplo, foco e distinção entre nu
     await esperar(tabela.getByRole("row")).toHaveCount(24);
     for (const [dia, valores] of [
       ["01/11", ["0", "0", "0", "Sem registro"]],
-      ["03/11", ["0", "5", "1", "0%"]],
+      ["03/11", ["0", "5", "1", "0,0%"]],
       ["04/11", ["2", "6", "0", "33,3%"]],
     ] as const) {
       const linha = tabela
@@ -510,9 +511,6 @@ it.each(["carregando", "erro", "bloqueado"])(
       const seletor = resumo.getByRole("button", { name: mesAtual });
       if (estado === "bloqueado" || estado === "carregando") {
         await esperar(seletor).toBeDisabled();
-        await esperar(
-          resumo.getByRole("button", { name: "Mês anterior do resumo" }),
-        ).toBeDisabled();
       }
       await esperar(resumo).toHaveAttribute("aria-busy", String(estado === "carregando"));
       if (estado === "bloqueado") {

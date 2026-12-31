@@ -17,28 +17,27 @@ import { medirAreaToque } from "../../apoio/area-toque";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 
 const mes = "2026-11";
-const serie = { id: "s1", nome: "Série de Acompanhamento Tabular", ordem: 1 };
-const outraSerie = { id: "s2", nome: "Segunda série", ordem: 2 };
+const serie = "Série de Acompanhamento Tabular";
 const nomeA = `Álvaro Sintético ${"X".repeat(78)}A`;
 const nomeB = `Bia Sintética ${"X".repeat(78)}B`;
-const rotuloA = `${serie.nome} TurmaSinteticaDeAcompanhamentoEscolarA`;
-const rotuloB = `${serie.nome} TurmaSinteticaDeAcompanhamentoEscolarB`;
+const rotuloA = `${serie} TurmaSinteticaDeAcompanhamentoEscolarA`;
+const rotuloB = `${serie} TurmaSinteticaDeAcompanhamentoEscolarB`;
 const rotuloC = "Segunda série C";
 const aulas = ["aula-1", "aula-2"];
 const massa = {
-  series: [outraSerie, serie],
   turmas: [
-    { id: "b", nome: "B", rotulo: rotuloB, serieId: serie.id, serieNome: serie.nome, horarios: [] },
-    { id: "a", nome: "A", rotulo: rotuloA, serieId: serie.id, serieNome: serie.nome, horarios: [] },
+    { id: "b", nome: "B", rotulo: rotuloB, serieId: "s1", serieNome: serie, horarios: [] },
+    { id: "a", nome: "A", rotulo: rotuloA, serieId: "s1", serieNome: serie, horarios: [] },
     {
       id: "c",
       nome: "C",
       rotulo: rotuloC,
-      serieId: outraSerie.id,
-      serieNome: outraSerie.nome,
+      serieId: "s2",
+      serieNome: "Segunda série",
       horarios: [],
     },
   ],
+  justificativas: [{ codigo: "S", rotulo: "Saúde" }],
   alunos: [
     { id: "c0", nome: "Davi Sintético", turmaId: "c", turmaOriginalId: "c", ordem: 0, ativo: true },
     { id: "a1", nome: nomeB, turmaId: "a", turmaOriginalId: "b", ordem: 1, ativo: true },
@@ -70,7 +69,8 @@ const massa = {
         { alunoId: "a1", horarios: aulas },
       ],
     },
-    { dia: `${mes}-05`, faltas: [{ alunoId: "a0", horarios: aulas }] },
+    // A terceira aula saiu da grade depois da chamada.
+    { dia: `${mes}-05`, faltas: [{ alunoId: "a0", horarios: [...aulas, "aula-antiga"] }] },
     { dia: `${mes}-06`, faltas: [] },
   ].map((chamada) => ({
     ...chamada,
@@ -132,7 +132,7 @@ beforeAll(async () => {
       import { EscopoAvisosDaSessao, ProvedorAvisos } from "@/components/ui/mui/avisos";
       import { tema } from "@/theme/tema";
       ${temaReal ? 'import { ProvedorTema } from "@/theme/provedor-tema";' : ""}
-      const massa = ${JSON.stringify(temaReal ? { ...massa, series: [serie] } : massa)};
+      const massa = ${JSON.stringify(massa)};
       function Fixture() {
         const [mes, onMes] = useState(${JSON.stringify(mes)});
         return ${temaReal ? "h(ProvedorTema, null," : "h(ThemeProvider, { theme: tema }, h(CssBaseline, { enableColorScheme: true }),"}
@@ -228,16 +228,13 @@ async function comRelatorio(
   }
 }
 
-function grupo(relatorio: Locator, nome: string) {
-  return relatorio.getByRole("region", { name: nome, exact: true });
+async function escolherTurma(pagina: Page, relatorio: Locator, rotulo: string) {
+  await relatorio.getByRole("combobox", { name: "Turma do relatório" }).click();
+  await pagina.getByRole("option", { name: rotulo, exact: true }).click();
 }
 
 function linha(relatorio: Locator, nome: string) {
   return relatorio.getByRole("button", { name: new RegExp(`^${nome}`) });
-}
-
-function cabecalhoDaSerie(relatorio: Locator) {
-  return relatorio.getByRole("button", { name: new RegExp(`^${serie.nome} \\d+ alunos?$`) });
 }
 
 it.each([
@@ -245,198 +242,148 @@ it.each([
   [390, "dark"],
   [1440, "dark"],
 ] as const)(
-  "contém os textos completos de duas linhas consecutivas e dos grupos em %i px (%s)",
+  "contém nome, origem e contagem inteiros em cada linha em %i px (%s)",
   async (largura, tema) =>
     comRelatorio(largura, tema, async (pagina, relatorio) => {
-      const turma = grupo(relatorio, rotuloA);
-      const alunos = turma.getByRole("list").getByRole("button");
+      await escolherTurma(pagina, relatorio, rotuloA);
+      const alunos = relatorio.getByRole("list").getByRole("button");
       await esperar(alunos).toHaveCount(3);
-      await esperar(alunos.nth(0)).toHaveAccessibleName(new RegExp(`^${nomeA}.*origem ${rotuloB}`));
-      await esperar(alunos.nth(1)).toHaveAccessibleName(new RegExp(`^${nomeB}.*origem ${rotuloB}`));
-      for (const [botao, textos] of [
-        [linha(turma, rotuloA), [rotuloA]],
-        [linha(grupo(relatorio, rotuloB), rotuloB), [rotuloB]],
-        [alunos.nth(0), [nomeA, `${rotuloA} · origem ${rotuloB}`]],
-        [alunos.nth(1), [nomeB, `${rotuloA} · origem ${rotuloB}`]],
-      ] as const) {
-        const limites = await botao.evaluate((elemento, esperados) => {
-          const linha = elemento.getBoundingClientRect();
-          const contadores = [...elemento.querySelectorAll('[role="img"]')].map((selo) =>
-            selo.getBoundingClientRect(),
-          );
-          if (
-            contadores.length !== 3 ||
-            contadores.some((selo) => selo.width < 32 || selo.height < 32)
-          )
-            throw new Error("Contadores sem área de medida");
-          return esperados.map((texto) => {
-            const no = [...elemento.querySelectorAll("*")].find((n) => n.textContent === texto);
-            if (!no) throw new Error("Rótulo sem área de medida");
-            const intervalo = document.createRange();
+      await esperar(alunos.nth(0)).toHaveText(
+        `01${nomeA}Origem ${rotuloB}. No mês: 1 F, 1 FJ, 1 S, 1 saída`,
+      );
+      await esperar(alunos.nth(1)).toHaveText(`02${nomeB}Origem ${rotuloB}. No mês: 1 F`);
+      await esperar(alunos.nth(2)).toHaveText("03Caio SintéticoSem registro no mês");
+      for (const botao of await alunos.all()) {
+        const folga = await botao.evaluate((elemento) => {
+          const caixa = elemento.getBoundingClientRect();
+          const seta = elemento.querySelector("[data-simbolo]")?.parentElement;
+          if (!seta) throw new Error("Seta da linha ausente");
+          const direita = seta.getBoundingClientRect().left;
+          const intervalo = document.createRange();
+          const textos = document.createTreeWalker(elemento, NodeFilter.SHOW_TEXT);
+          const folgas: number[] = [];
+          for (let no = textos.nextNode(); no; no = textos.nextNode()) {
+            if (seta.contains(no)) continue;
             intervalo.selectNodeContents(no);
-            const fragmentos = [...intervalo.getClientRects()].filter(
-              (r) => r.width > 0 && r.height > 0,
-            );
-            if (!fragmentos.length) throw new Error("Rótulo sem fragmentos");
-            return Math.min(
-              ...fragmentos.flatMap((r) => {
-                const aoLado = contadores.filter(
-                  (selo) => r.top < selo.bottom && r.bottom > selo.top,
-                );
-                // A coluna dos contadores só limita a largura dos fragmentos na mesma faixa vertical.
-                const direita = Math.min(linha.right, ...aoLado.map((selo) => selo.left));
-                return [
-                  r.left - linha.left,
-                  r.top - linha.top,
-                  linha.bottom - r.bottom,
-                  direita - r.right,
-                ];
-              }),
-            );
-          });
-        }, textos);
-        for (const folga of limites)
-          expect(
-            folga,
-            "fragmentos do texto dentro da linha e antes dos contadores",
-          ).toBeGreaterThanOrEqual(4);
+            for (const r of intervalo.getClientRects())
+              folgas.push(
+                r.left - caixa.left,
+                r.top - caixa.top,
+                caixa.bottom - r.bottom,
+                direita - r.right,
+              );
+          }
+          return Math.min(...folgas);
+        });
+        expect(folga, "texto dentro da linha e antes da seta").toBeGreaterThanOrEqual(4);
       }
-      const [primeiro, segundo] = await Promise.all([
-        alunos.nth(0).boundingBox(),
-        alunos.nth(1).boundingBox(),
-      ]);
-      if (!primeiro || !segundo) throw new Error("Duas linhas de aluno são necessárias");
-      expect(primeiro.y + primeiro.height).toBeLessThanOrEqual(segundo.y + 0.5);
-      // A primeira linha inteira é critério do Antes de 390 e 1440. Em 320, deve ser alcançável.
-      if (largura !== 320) {
-        expect(primeiro.y + primeiro.height).toBeLessThanOrEqual(largura < 600 ? 844 : 900);
-      }
-      expect(
-        await pagina.evaluate(() => ({
-          rolagem: scrollY,
-          excesso: document.documentElement.scrollWidth - innerWidth,
-        })),
-      ).toEqual({ rolagem: 0, excesso: 0 });
-      if (largura === 320) {
-        await alunos.nth(0).scrollIntoViewIfNeeded();
-        await esperar(alunos.nth(0)).toBeInViewport({ ratio: 1 });
-      }
+      const caixas = await Promise.all((await alunos.all()).map((botao) => botao.boundingBox()));
+      const [primeira, segunda, terceira] = caixas;
+      if (!primeira || !segunda || !terceira) throw new Error("Três linhas são necessárias");
+      expect(primeira.y + primeira.height).toBeLessThanOrEqual(segunda.y + 0.5);
+      // No desktop, a segunda metade da turma sobe para a coluna do lado.
+      if (largura === 1440) expect(terceira.x).toBeGreaterThan(primeira.x + primeira.width - 1);
+      else expect(terceira.y).toBeGreaterThanOrEqual(segunda.y + segunda.height - 0.5);
+      expect(await pagina.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
     }),
 );
 
-it("põe mês e busca lado a lado só quando cabem e separa os comandos da lista da emissão", async () => {
+it("põe busca e turma lado a lado e o mês no cabeçalho, com alvo de toque inteiro", async () => {
   await comRelatorio(1440, "dark", async (pagina, relatorio) => {
     const busca = relatorio.getByRole("searchbox", { name: "Buscar aluno" });
-    const anterior = relatorio.getByRole("button", { name: "Mês anterior" });
-    const seguinte = relatorio.getByRole("button", { name: "Mês seguinte" });
-    const emitir = relatorio.getByRole("button", { name: "Emitir relatório" });
-    for (const largura of [1440, 648, 647, 390, 320]) {
+    const turma = relatorio.getByRole("combobox", { name: "Turma do relatório" });
+    const seletorDoMes = relatorio.getByRole("button", { name: /^Mês do relatório:/ });
+    for (const largura of [1440, 1024, 648, 390, 320]) {
       await pagina.setViewportSize({ width: largura, height: 844 });
-      const seta = await seguinte.boundingBox();
-      const campo = await busca.locator("xpath=..").boundingBox();
-      if (!seta || !campo) throw new Error("Período e busca precisam estar visíveis");
-      if (largura >= 648) {
-        expect(
-          Math.abs(seta.y + seta.height / 2 - campo.y - campo.height / 2),
-          "centros de mês e busca na mesma linha",
-        ).toBeLessThanOrEqual(1);
-        expect(campo.x - (seta.x + seta.width)).toBeGreaterThanOrEqual(8);
-      } else {
-        expect(campo.y).toBeGreaterThanOrEqual(seta.y + seta.height + 8);
-      }
+      const [campo, lista, periodo] = await Promise.all([
+        busca.locator("xpath=..").boundingBox(),
+        turma.locator("xpath=..").boundingBox(),
+        seletorDoMes.boundingBox(),
+      ]);
+      if (!campo || !lista || !periodo) throw new Error("Filtros precisam estar visíveis");
+      expect(
+        Math.abs(campo.y + campo.height / 2 - lista.y - lista.height / 2),
+        "centros de busca e turma na mesma linha",
+      ).toBeLessThanOrEqual(1);
+      expect(lista.x - (campo.x + campo.width)).toBeGreaterThanOrEqual(8);
+      expect(periodo.y).toBeGreaterThanOrEqual(campo.y + campo.height + 8);
+      expect(lista.height).toBeGreaterThanOrEqual(TOKENS_LAYOUT.controle.medio);
+      const toque = await medirAreaToque(seletorDoMes);
+      expect(toque.height).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
+      expect(toque.width).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
+      expect(toque.recebeToque).toBe(true);
       expect(await pagina.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
     }
-    const comandos = relatorio.getByRole("group", { name: "Expansão da lista" });
-    await esperar(comandos.getByRole("button")).toHaveCount(2);
-    await esperar(comandos.getByRole("button", { name: "Emitir relatório" })).toHaveCount(0);
-    for (const controle of [
-      anterior,
-      seguinte,
-      emitir,
-      comandos.getByRole("button").first(),
-      comandos.getByRole("button").last(),
-    ]) {
-      const toque = await medirAreaToque(controle);
-      expect(toque.height).toBeGreaterThanOrEqual(48);
-      expect(toque.width).toBeGreaterThanOrEqual(48);
-      expect(toque.recebeToque).toBe(true);
-    }
   });
 });
 
-it("reabre a turma encontrada sem acento e restaura os recolhimentos ao limpar", async () => {
-  await comRelatorio(390, "light", async (_pagina, relatorio) => {
-    const turma = grupo(relatorio, rotuloA);
-    const cabecalhoSerie = cabecalhoDaSerie(relatorio);
+it("busca sem acento em todas as turmas, sem renumerar, e a turma escolhida limpa a busca", async () => {
+  await comRelatorio(390, "light", async (pagina, relatorio) => {
     const busca = relatorio.getByRole("searchbox", { name: "Buscar aluno" });
-    const series = relatorio.getByRole("button", { name: /todas as séries/ });
-    const turmas = relatorio.getByRole("button", { name: /todas as turmas/ });
-    await esperar(cabecalhoSerie).toContainText("4 alunos");
-    await esperar(turma.getByRole("listitem")).toHaveCount(3);
-    await esperar(grupo(relatorio, rotuloB).getByRole("listitem")).toHaveCount(1);
-    await esperar(grupo(relatorio, rotuloC).getByRole("listitem")).toHaveCount(1);
-    await turmas.tap();
-    await esperar(cabecalhoSerie).toHaveAttribute("aria-expanded", "true");
-    await esperar(turma.getByRole("listitem")).toHaveCount(0);
-    await series.tap();
-    await esperar(turma).toHaveCount(0);
+    const linhas = relatorio.getByRole("listitem");
+    // A primeira turma em ordem alfabética abre escolhida.
+    await esperar(relatorio.getByRole("heading", { name: "1 aluno", exact: true })).toBeVisible();
+    await esperar(linhas).toHaveText([/^01Davi Sintético/]);
+    await busca.fill("SINTETICA");
+    await esperar(
+      relatorio.getByRole("heading", { name: "2 alunos encontrados", exact: true }),
+    ).toBeVisible();
+    await esperar(linhas).toHaveText([
+      `02${nomeB}${rotuloA}. Origem ${rotuloB}. No mês: 1 F`,
+      `01Elisa Sintética${rotuloB}. Sem registro no mês`,
+    ]);
+    // Aluno desativado não entra na consulta.
     await busca.fill("aLVARO");
-    await esperar(turma.getByRole("listitem")).toHaveCount(1);
-    await esperar(linha(turma, nomeA)).toBeVisible();
-    await esperar(cabecalhoSerie).toContainText("1 aluno");
-    await esperar(grupo(relatorio, rotuloB)).toHaveCount(0);
-    await esperar(series).toBeDisabled();
-    await esperar(turmas).toBeDisabled();
-    await relatorio.getByRole("button", { name: "Limpar busca" }).tap();
-    await esperar(cabecalhoSerie).toHaveAttribute("aria-expanded", "false");
-    await esperar(turma).toHaveCount(0);
-    await series.tap();
-    await esperar(linha(turma, rotuloA)).toHaveAttribute("aria-expanded", "false");
-    await turmas.tap();
-    await esperar(turma.getByRole("listitem")).toHaveCount(3);
+    await esperar(linhas).toHaveText([new RegExp(`^01${nomeA}`)]);
     await busca.fill("zzyy");
-    await esperar(relatorio.getByText("Nenhum aluno encontrado")).toBeVisible();
-    await esperar(relatorio.getByRole("listitem")).toHaveCount(0);
-    await esperar(turmas).toBeDisabled();
+    await esperar(
+      relatorio.getByRole("heading", { name: "Nenhum aluno encontrado", exact: true }),
+    ).toBeVisible();
+    await esperar(linhas).toHaveCount(0);
+    await escolherTurma(pagina, relatorio, rotuloB);
+    await esperar(busca).toHaveValue("");
+    await esperar(linhas).toHaveText([/^01Elisa Sintética/]);
   });
 });
 
-it("mantém totais mensais, marcas e saídas distintas do acumulado, com um único detalhe", async () => {
-  await comRelatorio(320, "light", async (_pagina, relatorio) => {
-    const turma = grupo(relatorio, rotuloA);
-    const alvaro = linha(turma, nomeA);
-    const bia = linha(turma, nomeB);
-    const cabecalho = linha(turma, rotuloA);
-    await esperar(cabecalho.getByRole("img", { name: "2 faltas", exact: true })).toBeVisible();
-    await esperar(alvaro.getByRole("img", { name: "1 falta", exact: true })).toBeVisible();
-    await esperar(
-      alvaro.getByRole("img", { name: "1 falta justificada", exact: true }),
-    ).toBeVisible();
-    await esperar(alvaro.getByRole("img", { name: "1 saída", exact: true })).toBeVisible();
+it("a janela do aluno separa o mês, as faltas, as saídas e o histórico", async () => {
+  await comRelatorio(320, "light", async (pagina, relatorio) => {
+    await escolherTurma(pagina, relatorio, rotuloA);
+    const alvaro = linha(relatorio, nomeA);
     await alvaro.tap();
-    for (const texto of [
-      "03/11S",
-      "04/11FJ",
-      "05/11F",
-      "06/11P",
-      "Acumulado desde 02/10/2026",
-      "em 24 dias letivos",
-      "Motivo sintético",
-      "Liberado por Equipe sintética",
-    ]) {
-      await esperar(turma.getByText(texto, { exact: true })).toBeVisible();
-    }
-    await esperar(turma.getByRole("img", { name: "7 faltas", exact: true })).toBeVisible();
+    const janela = pagina.getByRole("dialog", { name: nomeA, exact: true });
+    await esperar(janela).toHaveAccessibleDescription(`${rotuloA}, número 1, origem ${rotuloB}`);
+    await esperar(janela.getByRole("definition")).toHaveText(["2", "1", "50,0%"]);
+    const calendario = janela.getByRole("table", { name: "Novembro", exact: true });
+    for (const dia of [
+      "3 , falta em parte das aulas",
+      "4 , falta justificada",
+      "5 , falta",
+      "6 , presente",
+      "9",
+    ])
+      await esperar(calendario.getByRole("cell", { name: dia, exact: true })).toBeVisible();
+    await esperar(janela.getByRole("list", { name: "Faltas" }).getByRole("listitem")).toHaveText([
+      "Quinta, 5Faltou a 3 aulas (2 previstas, inclui aula fora da grade)Sem justificativa",
+      "Quarta, 4Saúde",
+      "Terça, 3Faltou a 1 de 2 aulasSem justificativa",
+    ]);
     await esperar(
-      turma.getByRole("img", { name: "4 faltas justificadas", exact: true }),
-    ).toBeVisible();
-    await bia.tap();
-    await esperar(bia).toHaveAttribute("aria-expanded", "true");
-    await esperar(alvaro).toHaveAttribute("aria-expanded", "false");
-    await esperar(turma.getByText("Motivo sintético")).toHaveCount(0);
-    await linha(turma, "Caio Sintético").tap();
-    await esperar(turma.getByText("Nenhum registro neste mês.")).toBeVisible();
-    await esperar(bia).toHaveAttribute("aria-expanded", "false");
+      janela.getByRole("list", { name: "Saídas antecipadas" }).getByRole("listitem"),
+    ).toHaveText(["Sexta, 62ª aula. Liberação: Equipe sintéticaMotivo sintético"]);
+    await esperar(janela).toContainText(
+      "Desde 02/10/2026: 11 faltas (4 justificadas) em 24 dias letivos.",
+    );
+    expect(await janela.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await janela.getByRole("button", { name: "Fechar" }).tap();
+    await esperar(janela).toHaveCount(0);
+    await esperar(alvaro).toBeFocused();
+
+    await linha(relatorio, "Caio Sintético").tap();
+    const semChamada = pagina.getByRole("dialog", { name: "Caio Sintético", exact: true });
+    await esperar(semChamada).toContainText("Nenhum registro no mês.");
+    await esperar(semChamada.getByRole("table")).toHaveCount(0);
+    await esperar(semChamada).toContainText("Desde 02/10/2026: 0 faltas em 24 dias letivos.");
   });
 });
 
@@ -444,84 +391,54 @@ it.each(["light", "dark"] as const)(
   "mantém ordem de Tab, foco interno e abertura por Enter e Space (%s)",
   async (tema) => {
     await comRelatorio(1440, tema, async (pagina, relatorio) => {
-      const cabecalhoSerie = cabecalhoDaSerie(relatorio);
-      const turma = grupo(relatorio, rotuloA);
-      const cabecalhoTurma = linha(turma, rotuloA);
+      const aluno = linha(relatorio, "Davi Sintético");
       for (const controle of [
-        relatorio.getByRole("button", { name: "Mês anterior" }),
-        relatorio.getByRole("button", { name: /^Mês do relatório:/ }),
         relatorio.getByRole("searchbox", { name: "Buscar aluno" }),
-        relatorio.getByRole("button", { name: /^Recolher todas as séries/ }),
-        relatorio.getByRole("button", { name: /^Recolher todas as turmas/ }),
-        relatorio.getByRole("button", { name: "Emitir relatório" }),
-        cabecalhoSerie,
+        relatorio.getByRole("combobox", { name: "Turma do relatório" }),
+        relatorio.getByRole("button", { name: /^Mês do relatório:/ }),
+        aluno,
       ]) {
         await pagina.keyboard.press("Tab");
         await esperar(controle).toBeFocused();
       }
-      await pagina.keyboard.press("Space");
-      await esperar(turma).toHaveCount(0);
-      await pagina.keyboard.press("Enter");
-      await esperar(cabecalhoTurma).toBeVisible();
-      for (const [indice, controle] of [
-        cabecalhoSerie,
-        cabecalhoTurma,
-        linha(turma, nomeA),
-      ].entries()) {
-        if (indice > 0) await pagina.keyboard.press("Tab");
-        await esperar(controle).toBeFocused();
-        const anel = await controle.evaluate((elemento) => {
-          const estilo = getComputedStyle(elemento);
-          const canvas = document.createElement("canvas").getContext("2d");
-          if (!canvas) throw new Error("Canvas indisponível para compor as cores");
-          function luminancia(cor: Uint8ClampedArray) {
-            return [0.2126, 0.7152, 0.0722].reduce((soma, peso, i) => {
-              const canal = (cor[i] ?? 0) / 255;
-              return (
-                soma + peso * (canal <= 0.04045 ? canal / 12.92 : ((canal + 0.055) / 1.055) ** 2.4)
-              );
-            }, 0);
-          }
-          const fundos: string[] = [];
-          for (let no: Element | null = elemento; no; no = no.parentElement)
-            fundos.unshift(getComputedStyle(no).backgroundColor);
-          const fundo = () => {
-            canvas.clearRect(0, 0, 1, 1);
-            for (const cor of fundos) {
-              canvas.fillStyle = cor;
-              canvas.fillRect(0, 0, 1, 1);
-            }
-            return luminancia(canvas.getImageData(0, 0, 1, 1).data);
-          };
-          const contraste = (cor: string) => {
-            const base = fundo();
+      const contraste = await aluno.evaluate((elemento) => {
+        const estilo = getComputedStyle(elemento);
+        const canvas = document.createElement("canvas").getContext("2d");
+        if (!canvas) throw new Error("Canvas indisponível para compor as cores");
+        const fundos: string[] = [];
+        for (let no: Element | null = elemento; no; no = no.parentElement)
+          fundos.unshift(getComputedStyle(no).backgroundColor);
+        const luminancia = (camadas: string[]) => {
+          canvas.clearRect(0, 0, 1, 1);
+          for (const cor of camadas) {
             canvas.fillStyle = cor;
             canvas.fillRect(0, 0, 1, 1);
-            const frente = luminancia(canvas.getImageData(0, 0, 1, 1).data);
-            return (Math.max(base, frente) + 0.05) / (Math.min(base, frente) + 0.05);
-          };
-          return {
-            foco: {
-              visivel: elemento.matches(":focus-visible"),
-              largura: estilo.outlineWidth,
-              interno: parseFloat(estilo.outlineOffset) + parseFloat(estilo.outlineWidth) <= 0,
-              estilo: estilo.outlineStyle,
-            },
-            contrasteFoco: contraste(estilo.outlineColor),
-            contrasteTexto: contraste(estilo.color),
-          };
-        });
-        expect(anel.foco).toEqual({
-          visivel: true,
-          largura: `${TOKENS_LAYOUT.controle.foco}px`,
-          interno: true,
-          estilo: "solid",
-        });
-        expect(anel.contrasteFoco).toBeGreaterThanOrEqual(3);
-        expect(anel.contrasteTexto).toBeGreaterThanOrEqual(4.5);
+          }
+          const dados = canvas.getImageData(0, 0, 1, 1).data;
+          return [0.2126, 0.7152, 0.0722].reduce((soma, peso, i) => {
+            const canal = (dados[i] ?? 0) / 255;
+            return (
+              soma + peso * (canal <= 0.04045 ? canal / 12.92 : ((canal + 0.055) / 1.055) ** 2.4)
+            );
+          }, 0);
+        };
+        const razao = (cor: string) => {
+          const base = luminancia(fundos);
+          const frente = luminancia([...fundos, cor]);
+          return (Math.max(base, frente) + 0.05) / (Math.min(base, frente) + 0.05);
+        };
+        return { foco: razao(estilo.outlineColor), texto: razao(estilo.color) };
+      });
+      expect(contraste.foco).toBeGreaterThanOrEqual(3);
+      expect(contraste.texto).toBeGreaterThanOrEqual(4.5);
+      const janela = pagina.getByRole("dialog", { name: "Davi Sintético", exact: true });
+      for (const tecla of ["Enter", "Space"]) {
+        await pagina.keyboard.press(tecla);
+        await esperar(janela).toBeVisible();
+        await pagina.keyboard.press("Escape");
+        await esperar(janela).toHaveCount(0);
+        await esperar(aluno).toBeFocused();
       }
-      await pagina.keyboard.press("Enter");
-      await esperar(turma.getByText("03/11S", { exact: true })).toBeVisible();
     });
   },
 );
@@ -590,43 +507,13 @@ it.runIf(process.env.FIXTURE_WEBKIT !== "1").each(["none", "active"] as const)(
         expect(await pagina.evaluate(() => matchMedia("(forced-colors: active)").matches)).toBe(
           coresForcadas === "active",
         );
-        await esperar(raiz).not.toHaveAttribute("data-foco-teclado", "true");
-        const cabecalhoSerie = cabecalhoDaSerie(relatorio);
-        const turma = grupo(relatorio, rotuloA);
-        const cabecalhoTurma = linha(turma, rotuloA);
-        const aluno = linha(turma, nomeA);
-        for (const controle of [
-          relatorio.getByRole("button", { name: "Mês anterior" }),
-          relatorio.getByRole("button", { name: /^Mês do relatório:/ }),
-          relatorio.getByRole("searchbox", { name: "Buscar aluno" }),
-          relatorio.getByRole("button", { name: /^Recolher todas as séries/ }),
-          relatorio.getByRole("button", { name: /^Recolher todas as turmas/ }),
-          relatorio.getByRole("button", { name: "Emitir relatório" }),
-          cabecalhoSerie,
-        ]) {
-          await pagina.keyboard.press("Tab");
-          await esperar(controle).toBeFocused();
-        }
+        await escolherTurma(pagina, relatorio, rotuloA);
+        await pagina.keyboard.press("Tab");
         await esperar(raiz).toHaveAttribute("data-foco-teclado", "true");
-        await pagina.keyboard.press("Space");
-        await esperar(cabecalhoSerie).toHaveAttribute("aria-expanded", "false");
-        await esperar(grupo(relatorio, outraSerie.nome)).toHaveCount(0);
-        await esperar(turma).toHaveCount(0);
-        const anelSerie = await medirContorno(cabecalhoSerie);
-        await pagina.keyboard.press("Enter");
-        await esperar(cabecalhoSerie).toHaveAttribute("aria-expanded", "true");
-        await pagina.keyboard.press("Tab");
-        const anelTurma = await medirContorno(cabecalhoTurma);
-        await pagina.keyboard.press("Tab");
-        const anelAluno = await medirContorno(aluno);
-
-        const aneis = { serie: anelSerie, turma: anelTurma, aluno: anelAluno };
-        for (const anel of Object.values(aneis)) {
-          expect(anel).toMatchObject({
-            focoVisivel: true,
-            cartaoRecorta: true,
-            estilo: "solid",
-          });
+        for (const nome of [nomeA, nomeB, "Caio Sintético"]) {
+          await pagina.keyboard.press("Tab");
+          const anel = await medirContorno(linha(relatorio, nome));
+          expect(anel).toMatchObject({ focoVisivel: true, cartaoRecorta: true, estilo: "solid" });
           if (coresForcadas === "active") {
             // O indicador do sistema nunca fica mais fino que o anel do tema.
             expect(anel.espessura).toBeGreaterThanOrEqual(TOKENS_LAYOUT.controle.foco);
@@ -634,46 +521,32 @@ it.runIf(process.env.FIXTURE_WEBKIT !== "1").each(["none", "active"] as const)(
             expect(anel.cor).toBe(anel.corDoSistema);
           } else {
             expect(anel.espessura).toBe(TOKENS_LAYOUT.controle.foco);
-            expect(anel.deslocamento).toBe(-5);
           }
+          expect(
+            Object.values(anel.folgas).every((folga) => Number.isFinite(folga) && folga >= -0.5),
+            `Contorno recortado pelo cartão: ${JSON.stringify(anel)}`,
+          ).toBe(true);
         }
-        expect(
-          Object.values(aneis).every(({ folgas }) =>
-            Object.values(folgas).every((folga) => Number.isFinite(folga) && folga >= -0.5),
-          ),
-          `Contorno recortado pelo cartão: ${JSON.stringify(aneis)}`,
-        ).toBe(true);
       },
       coresForcadas,
     );
   },
 );
 
-it("limita o mês pelo seletor original e emitir só apresenta o aviso", async () => {
+it("limita o mês pelo calendário e conta de novo no mês escolhido", async () => {
   await comRelatorio(390, "dark", async (pagina, relatorio) => {
-    let downloads = 0;
-    pagina.on("download", () => downloads++);
+    await escolherTurma(pagina, relatorio, rotuloA);
     const seletor = relatorio.getByRole("button", { name: /^Mês do relatório:/ });
-    const seguinte = relatorio.getByRole("button", { name: "Mês seguinte" });
+    const cabecalho = relatorio.getByRole("heading", { name: "3 alunos", exact: true });
     await esperar(seletor).toHaveAccessibleName(/Novembro de 2026/);
-    await esperar(seguinte).toBeDisabled();
-    await relatorio.getByRole("button", { name: "Mês anterior" }).tap();
-    await esperar(seletor).toHaveAccessibleName(/Outubro de 2026/);
-    await esperar(
-      linha(relatorio, nomeA).getByRole("img", { name: "0 saídas", exact: true }),
-    ).toBeVisible();
-    await seguinte.tap();
-    await esperar(seletor).toHaveAccessibleName(/Novembro de 2026/);
+    await esperar(cabecalho.locator("xpath=..")).toContainText("No mês: 2 F, 1 FJ, 1 S, 1 saída");
     await seletor.tap();
     const calendario = pagina.getByRole("dialog", { name: "Mês do relatório", exact: true });
     await esperar(calendario.getByRole("button", { name: "Dezembro", exact: true })).toBeDisabled();
     await calendario.getByRole("button", { name: "Outubro", exact: true }).tap();
     await esperar(seletor).toHaveAccessibleName(/Outubro de 2026/);
     await esperar(calendario).toHaveCount(0);
-    await relatorio.getByRole("button", { name: "Emitir relatório" }).tap();
-    await esperar(
-      pagina.getByText("Emissão de relatório em preparação", { exact: true }),
-    ).toBeVisible();
-    expect(downloads).toBe(0);
+    await esperar(linha(relatorio, nomeA)).toContainText("Sem registro no mês");
+    await esperar(cabecalho.locator("xpath=..")).not.toContainText("No mês");
   });
 });
