@@ -317,6 +317,80 @@ func TestAutomaticoCompletaNaoAplicaEvidenciaDeCandidataAnterior(t *testing.T) {
 	}
 }
 
+func TestAutomaticoManualMantemSemMudancaComLedgerAdiante(t *testing.T) {
+	c := cenarioReleaseAtualizacao(t, false)
+	if _, err := comandoAtualizarAplicar(t.Context(), c.ex, &opcoes{
+		config: c.a.Caminho, confirmar: true, planoHash: *c.plano.PlanoHash,
+	}, strings.NewReader(""), io.Discard); err != nil {
+		t.Fatalf("aplicação inicial: %v", err)
+	}
+	c.a.Mapa["atualizacao"].(map[string]any)["habilitada"] = true
+	recarregarConfigTeste(t, c.a)
+	c.ex.ledgerVivo = append(append([]ledgerEntrada(nil), c.ex.ledgerVivo...), ledgerEntrada{
+		Nome: "20261218000000_adiantada", Checksum: hashBytes([]byte("SELECT 3;\n")), Concluida: true,
+	})
+	resp, err := comandoAtualizarAutomatico(t.Context(), c.ex, &opcoes{config: c.a.Caminho}, io.Discard)
+	if err != nil {
+		t.Fatalf("manual com ledger adiante e sem mudança: %v", err)
+	}
+	if !resp.Ok || resp.Motivo != "sem_mudanca" || resp.Codigo != 0 {
+		t.Fatalf("manual deveria responder sem_mudanca, não ledger incompatível: %+v", resp)
+	}
+}
+
+func TestAutomaticoBuscaQuandoCommitInstaladoFaltaNoCheckout(t *testing.T) {
+	a := criarAmbienteTeste(t)
+	limparRemotoTeste(t, a)
+	base, remoto := prepararRepoAtualizacao(t, a, "20261216000000_base")
+	fixarRevisaoTeste(t, base)
+	trabalho := filepath.Join(t.TempDir(), "trabalho")
+	if err := os.MkdirAll(filepath.Dir(trabalho), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitTeste(t, filepath.Dir(trabalho), "clone", "-b", "main", remoto, trabalho)
+	gitTeste(t, trabalho, "config", "user.email", "qa@escola.exemplo")
+	gitTeste(t, trabalho, "config", "user.name", "QA")
+	escreverArquivoRepo(t, trabalho, "app.txt", "nova\n")
+	gitTeste(t, trabalho, "add", ".")
+	gitTeste(t, trabalho, "commit", "-m", "candidata")
+	candidato := gitTeste(t, trabalho, "rev-parse", "HEAD")
+	gitTeste(t, trabalho, "push", "origin", "main")
+
+	raso := filepath.Join(t.TempDir(), "raso")
+	gitTeste(t, filepath.Dir(raso), "clone", "--depth", "1", "--branch", "main", "file://"+remoto, raso)
+	for _, arquivo := range []string{"app.env", "ops.env"} {
+		if err := os.Chmod(filepath.Join(raso, arquivo), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := criarAmbienteTeste(t)
+	limparRemotoTeste(t, b)
+	b.Mapa["diretorioCompose"] = raso
+	b.Mapa["arquivoEnvCompose"] = filepath.Join(raso, "app.env")
+	b.Mapa["arquivoEnvOperacao"] = filepath.Join(raso, "ops.env")
+	b.Mapa["diretorioBackup"] = filepath.Join(b.Dir, "backup")
+	b.Mapa["diretorioEstado"] = filepath.Join(b.Dir, "estado")
+	b.Mapa["caminhoTrava"] = filepath.Join(b.Dir, "lock", "manutencao.lock")
+	b.Mapa["atualizacao"].(map[string]any)["canal"] = "main"
+	b.Mapa["atualizacao"].(map[string]any)["habilitada"] = true
+	b.Mapa["atualizacao"].(map[string]any)["automacao"] = "preparo"
+	recarregarConfigTeste(t, b)
+	ex := novoExecutorAtualizacaoFalso()
+	ex.revisaoAtual = base
+	ex.revisaoBuild = candidato
+	ex.ledgerVivo = []ledgerEntrada{{Nome: "20261216000000_base", Checksum: hashBytes([]byte("SELECT 1;\n")), Concluida: true}}
+	resp, err := comandoAtualizarAutomatico(t.Context(), ex, &opcoes{config: b.Caminho}, io.Discard)
+	if err != nil {
+		t.Fatalf("commit instalado ausente deveria permitir fetch única: %v", err)
+	}
+	if !resp.Ok || ex.revisaoAtual != candidato {
+		t.Fatalf("fetch não materializou o histórico e a candidata: resp=%+v rev=%s", resp, ex.revisaoAtual)
+	}
+	if rasoStatus := gitTeste(t, raso, "rev-parse", "--is-shallow-repository"); rasoStatus != "false" {
+		t.Fatalf("repositório deveria ter sido completado com --unshallow: %s", rasoStatus)
+	}
+}
+
 func TestFetchComReferenciaInvalidaRetornaOperacionalSemAlterarRetencao(t *testing.T) {
 	a, _, _, _, _ := prepararCenarioAutomacao(t, "manual", false)
 	if err := registrarRetencaoAtualizacao(a.CFG, nil, "migracoes_retidas", "retenção anterior"); err != nil {

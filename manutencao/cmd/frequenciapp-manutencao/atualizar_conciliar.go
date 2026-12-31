@@ -350,11 +350,21 @@ func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, er
 	if err != nil {
 		return resposta{}, err
 	}
-	if !local.ledgerVivoCompativel {
+	if cfg.Atualizacao.Automacao != "manual" && local.baseConhecida && !local.ledgerVivoCompativel {
 		return resposta{}, erroLedgerIncompativelAtualizacao()
 	}
 	if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
 		return resposta{}, err
+	}
+	atualizarLocalAposFetch := func() error {
+		local, err = descobrirEstadoLocalAtualizacao(ctx, ex, cfg)
+		if err != nil {
+			return err
+		}
+		if cfg.Atualizacao.Automacao != "manual" && local.baseConhecida && !local.ledgerVivoCompativel {
+			return erroLedgerIncompativelAtualizacao()
+		}
+		return nil
 	}
 	alvo, err := resolverAlvoAtualizacao(ctx, ex, cfg)
 	buscou := false
@@ -364,6 +374,9 @@ func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, er
 				return resposta{}, erroFetch
 			}
 			buscou = true
+			if err := atualizarLocalAposFetch(); err != nil {
+				return resposta{}, err
+			}
 			alvo, err = resolverAlvoAtualizacao(ctx, ex, cfg)
 		}
 		if err != nil {
@@ -379,6 +392,9 @@ func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, er
 			return resposta{}, erroFetch
 		}
 		buscou = true
+		if err := atualizarLocalAposFetch(); err != nil {
+			return resposta{}, err
+		}
 		alvo, err = resolverAlvoAtualizacao(ctx, ex, cfg)
 		if err != nil {
 			return resposta{}, err

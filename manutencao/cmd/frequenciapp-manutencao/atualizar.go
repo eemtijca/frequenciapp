@@ -114,6 +114,7 @@ type estadoLocalAtualizacao struct {
 	atual                estadoAtual
 	ledgerVivo           []ledgerEntrada
 	ledgerVivoCompativel bool
+	baseConhecida        bool
 	ledgerFingerprint    string
 }
 
@@ -376,6 +377,7 @@ func descobrirEstadoLocalAtualizacao(ctx context.Context, ex Executor, cfg *conf
 		atual:                *atual,
 		ledgerVivo:           ledgerVivo,
 		ledgerVivoCompativel: erroBase == nil && ledgerCompativelComBase(ledgerVivo, esperadasBase),
+		baseConhecida:        erroBase == nil,
 		ledgerFingerprint:    fingerprint,
 	}, nil
 }
