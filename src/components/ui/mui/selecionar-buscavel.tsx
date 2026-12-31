@@ -6,6 +6,7 @@ import Autocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { normalizar } from "@/domain/frequencia";
+import { useAceitaToque } from "./aceita-toque";
 import { useCampo } from "./campo";
 import type { OpcaoSelecionar } from "./selecionar";
 
@@ -52,6 +53,8 @@ export function SelecionarBuscavel({
   // O texto digitado vale enquanto a seleção não mudar; a troca externa
   // (por exemplo, ao limpar o formulário) volta ao rótulo atual sem efeito.
   const [edicao, setEdicao] = useState<{ chave: string; texto: string } | null>(null);
+  const [aberta, setAberta] = useState(false);
+  const aceitaToque = useAceitaToque(aberta);
   const texto = edicao?.chave === chaveSelecionada ? edicao.texto : rotuloSelecionado;
   // No repouso o próprio valor do combobox já anuncia a seleção.
   const descreverSelecao =
@@ -72,13 +75,14 @@ export function SelecionarBuscavel({
         if (motivo === "input") setEdicao({ chave: chaveSelecionada, texto: novo });
         else if (motivo === "reset") setEdicao(null);
       }}
-      onClose={
-        mostrarRotuloSelecionado
-          ? (_evento, motivo) => {
-              if (motivo === "escape") setEdicao(null);
-            }
-          : undefined
-      }
+      open={aberta}
+      onOpen={() => setAberta(true)}
+      onClose={(_evento, motivo) => {
+        // O segundo toque de um toque duplo no campo fecharia o que o primeiro abriu.
+        if (motivo === "toggleInput" && !aceitaToque) return;
+        setAberta(false);
+        if (mostrarRotuloSelecionado && motivo === "escape") setEdicao(null);
+      }}
       getOptionLabel={(opcao) => opcao.rotulo}
       getOptionKey={(opcao) => opcao.valor}
       isOptionEqualToValue={(opcao, atual) => opcao.valor === atual.valor}
@@ -94,7 +98,10 @@ export function SelecionarBuscavel({
       closeText="Fechar"
       openText="Abrir"
       slotProps={{
-        paper: { sx: { mt: 0.5 } },
+        paper: { sx: { mt: 0.5, pointerEvents: aceitaToque ? undefined : "none" } },
+        // A lista pode surgir sob o dedo: o segundo toque de um toque duplo não escolhe a opção
+        // nem tira o foco do campo, o que a fecharia.
+        popper: { onMouseDown: (evento) => evento.preventDefault() },
         listbox: {
           "aria-label": "Opções",
           sx: {

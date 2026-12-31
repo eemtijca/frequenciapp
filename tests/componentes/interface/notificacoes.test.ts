@@ -521,6 +521,9 @@ it.each(cenarios)("$id: Notificações sem corte e com contexto individual", asy
         page.getByRole("menu", { name: "Conta" }).getByRole("menuitem", { name: "Notificações" }),
       );
     const dialogo = page.getByRole("dialog", { name: "Notificações", exact: true });
+    await verificar(dialogo).toHaveAccessibleDescription(
+      "Escolher os avisos da conta e ativar o recebimento neste dispositivo.",
+    );
     const fechar = dialogo.getByRole("button", { name: "Fechar", exact: true });
     const ativar = dialogo.getByRole("button", { name: "Ativar notificações", exact: true });
     await verificar(ativar).toBeVisible();

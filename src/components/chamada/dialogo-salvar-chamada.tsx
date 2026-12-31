@@ -39,6 +39,15 @@ export function DialogoSalvarChamada({
 }: Props) {
   const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState("");
+  // Cada confirmação começa em branco: o motivo de uma tentativa cancelada não segue na próxima.
+  const [abertoAntes, setAbertoAntes] = useState(aberto);
+  if (aberto !== abertoAntes) {
+    setAbertoAntes(aberto);
+    if (aberto) {
+      setMotivo("");
+      setErro("");
+    }
+  }
 
   function salvar() {
     const texto = motivo.trim();
@@ -82,6 +91,8 @@ export function DialogoSalvarChamada({
         <Box
           component="ul"
           aria-label="Alunos com falta"
+          // Quem usa o teclado precisa parar na lista para rolar a janela até o último nome.
+          tabIndex={0}
           sx={{
             m: 0,
             p: 0,
