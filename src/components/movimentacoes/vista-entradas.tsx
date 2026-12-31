@@ -360,7 +360,9 @@ export default function VistaEntradas({
           </Stack>
         </Paper>
       )}
-      {erro && <AlertaCompacto variante="dados_invalidos" descricao={erro} tamanho="linha" />}
+      {erro && mostrarLista && (
+        <AlertaCompacto variante="dados_invalidos" descricao={erro} tamanho="linha" />
+      )}
       {mostrarLista && (
         <HistoricoDiarioMovimentacoes
           titulo={`Entradas em ${rotuloData(diaDaLista)}`}
@@ -394,7 +396,14 @@ export default function VistaEntradas({
         />
       )}
       {verDomingo && (
-        <Botao variante="texto" onClick={() => setVerDomingo(false)} sx={{ alignSelf: "start" }}>
+        <Botao
+          variante="texto"
+          onClick={() => {
+            setVerDomingo(false);
+            setErro("");
+          }}
+          sx={{ alignSelf: "start" }}
+        >
           Voltar ao resumo
         </Botao>
       )}

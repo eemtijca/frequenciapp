@@ -35,12 +35,12 @@ podem impedir uma escolha; a contagem de passos não tem teto arbitrário.
 - `entradas.test.ts` e `planilha-entradas.test.ts`: horário, código por aluno e data, preservação de linhas e fórmulas, releitura, mudança de arquivo e falha sem confirmação com dublê de Sheets API.
 - `frequencia.test.ts`: domínio da frequência (calendário, horários, aulas, marca, grade, normalização).
 - `relatorios.test.ts`: indicadores do dia, infrequência acumulada entre meses por série e turma, taxa sobre registros com chamada, listas históricas, desistências, ausência parcial em aulas e relatórios por aluno e por saída.
-- `justificativas.test.ts`: ordenação e validação do catálogo configurável.
+- `justificativas.test.ts`: ordenação e rótulos do catálogo configurável.
 - `planilha.test.ts`: dataframe, esquema da planilha, CSV e planejamento conservador.
 - `downloads.test.ts`: senha de exportação, AES-256 real, preservação de bytes, senha incorreta, sal aleatório e alteração da cifra.
 - `exportacoes.test.ts` na suíte de API: confirmação da cópia, limite de tentativas, CSRF, papéis e auditoria mínima sem dados escolares.
 - `downloads.spec.ts` na suíte de navegador: os três downloads protegidos, formatos originais, cancelamento, senhas locais, toque duplo e repetição após falha.
-- `planilha-envios.test.ts`: erro vigente por turma ou por histórico único, data do último envio e datas sem horário em qualquer fuso.
+- `planilha-envios.test.ts`: erro vigente por turma ou por histórico único, instante do envio e datas sem horário em qualquer fuso.
 - `planilha-erros.test.ts`: diagnóstico limitado sem divulgar credenciais.
 - `usuarios.test.ts`: política de senha, primeiro nome, rótulo de papel e capacidades por papel.
 - `erros.test.ts`: tradução das exceções do Prisma para português com status correto.

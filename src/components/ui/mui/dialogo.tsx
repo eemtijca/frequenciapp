@@ -20,7 +20,7 @@ export interface DialogoProps {
   onFechado?: (porPonteiro: boolean) => void;
   titulo: string;
   /** Frase de apoio, logo abaixo do título. */
-  descricao?: string;
+  descricao?: ReactNode;
   children?: ReactNode;
   /** Botões do rodapé: os que não cabem lado a lado descem para a linha seguinte. */
   acoes?: ReactNode;

@@ -1,7 +1,7 @@
 // Marcas F e P da Chamada pelo ponto da tela: o toque e o clique longo do mouse alternam a falta.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
-import { abrirChamada } from "../helpers/pagina";
+import { abrirChamada, aguardarHidratacao } from "../helpers/pagina";
 
 test.use({ serviceWorkers: "block" });
 test.beforeAll(criarMassaE2E);
@@ -95,6 +95,23 @@ test.describe("toque", () => {
     await lista.getByRole("option", { name: "Dentista", exact: true }).tap();
     await expect(lista).toBeHidden();
     await expect(campo).toHaveText("Dentista");
+  });
+
+  test("o toque duplo no seletor com busca deixa a lista aberta, sem escolher uma opção", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 420 });
+    await page.goto("/?visao=saidas");
+    await aguardarHidratacao(page);
+    const campo = page.locator("#saida-aluno");
+    const ponto = await centro(campo);
+    await toqueDuplo(page, ponto);
+    const lista = page.getByRole("listbox");
+    await expect(lista).toBeVisible();
+    await expect(campo).toHaveValue("");
+    await lista.getByRole("option", { name: /^E2E Aluno Um/ }).tap();
+    await expect(lista).toBeHidden();
+    await expect(campo).toHaveValue(/^E2E Aluno Um/);
   });
 });
 

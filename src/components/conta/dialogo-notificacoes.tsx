@@ -23,6 +23,7 @@ import {
   type PreferenciasNotificacoes,
 } from "@/domain/notificacoes";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface Props {
   aberto: boolean;
@@ -229,6 +230,11 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
       devolverFoco={!onDevolverFoco}
       ocupado={executando}
       titulo="Notificações"
+      descricao={
+        <Box component="span" sx={somenteLeitor}>
+          Escolher os avisos da conta e ativar o recebimento neste dispositivo.
+        </Box>
+      }
     >
       {carregando ? (
         <Stack direction="row" spacing={1} role="status" sx={{ alignItems: "center" }}>
