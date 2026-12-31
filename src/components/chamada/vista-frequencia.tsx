@@ -503,7 +503,8 @@ export default function VistaFrequencia({
               title={sujo ? "Descartar alterações" : "Cancelar a correção"}
               variante="suave"
               icone={<Simbolo nome={sujo ? "restart_alt" : "close"} />}
-              disabled={envio === "salvando"}
+              // A resposta da verificação abre a revisão: até lá, nenhuma outra decisão começa.
+              disabled={envio !== null}
               onClick={() => {
                 if (sujo) return abrir("descartar");
                 // Este botão sai da tela com a correção; o foco passa ao que fica.
