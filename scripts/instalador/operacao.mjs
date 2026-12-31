@@ -498,6 +498,12 @@ function executarExecutor(ctx, avisosBase, proximo) {
     });
   }
   const inicio = ctx.agora();
+  let automacaoAnterior = "manual";
+  try {
+    automacaoAnterior = lerParAtivo(ctx)?.configuracao?.atualizacao?.automacao ?? "manual";
+  } catch {
+    // O publicador examina o par anterior e relata a falha correspondente.
+  }
   let resultado;
   try {
     resultado = executarParExecutor(ctx, {
@@ -513,6 +519,16 @@ function executarExecutor(ctx, avisosBase, proximo) {
   }
   const fim = ctx.agora();
   const avisos = [...avisosBase, ...(resultado.avisos ?? [])];
+  const automacaoNova = resultado.detalhes?.configuracao?.atualizacao?.automacao ?? "manual";
+  if (automacaoNova !== automacaoAnterior) {
+    avisos.push(
+      aviso(
+        "A_AGENDA_AUTOMACAO",
+        "A política de automação mudou; reconcile a agenda com a etapa agendador de aplicar ou com o comando agendador na adoção.",
+        `${DOCUMENTACAO}#agendador`,
+      ),
+    );
+  }
   const detalhes = { ...(resultado.detalhes ?? {}) };
   const proximos = ctx.simular
     ? [proximo ?? "Repita o comando original com as escolhas da prévia e --sim, sem --simular."]

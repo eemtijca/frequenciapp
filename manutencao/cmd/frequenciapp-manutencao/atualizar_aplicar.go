@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	formatoInspectContainerDetalhado = "{{.Id}}\n{{.Image}}\n{{.Config.Image}}\n{{.State.Running}}\n{{json .Config.Labels}}\n{{json .Config.Env}}\n{{.State.StartedAt}}\n{{if .State.Health}}{{.State.Health.Status}}{{else}}sem-healthcheck{{end}}"
+	formatoInspectContainerDetalhado = "{{.Id}}\n{{.Image}}\n{{.Config.Image}}\n{{.State.Running}}\n{{if .Config}}{{if .Config.Labels}}{{json .Config.Labels}}{{else}}null{{end}}{{else}}null{{end}}\n{{if .Config}}{{if .Config.Env}}{{json .Config.Env}}{{else}}null{{end}}{{else}}null{{end}}\n{{.State.StartedAt}}\n{{if .State.Health}}{{.State.Health.Status}}{{else}}sem-healthcheck{{end}}"
 	formatoInspectTarefaMigracao     = "{{.Id}}\n{{.Image}}\n{{.State.Status}}\n{{.State.ExitCode}}\n{{.State.StartedAt}}\n{{.HostConfig.RestartPolicy.Name}}\n{{.Config.Image}}"
 	formatoRedesContainer            = "{{range $nome, $_ := .NetworkSettings.Networks}}{{$nome}}\n{{end}}"
 	tempoEsperaMigrador              = 300 * time.Millisecond
@@ -610,6 +610,28 @@ func destinoMigradorDoMapa(ambiente map[string]string) (destinoMigrador, error) 
 		Host: host, Banco: strings.TrimPrefix(conexao.Path, "/"),
 		Usuario: conexao.User.Username(), Schema: schema,
 	}, nil
+}
+
+func validarGatesPreparo(plano *planoAtualizacao) *falha {
+	if plano.SemMudanca {
+		return nil
+	}
+	if !plano.LedgerVivoCompativel {
+		return falhaComDica(codigoRecusa, "ledger_incompativel", "O histórico de migrações do banco não corresponde à revisão instalada.", "Confira o histórico do banco antes de preparar.")
+	}
+	if plano.MigracoesDesconhecidas {
+		return falhaComDica(codigoRecusa, "migracoes_desconhecidas", "As migrações do intervalo não puderam ser conferidas nos objetos Git locais.", "Atualize os objetos Git da revisão candidata e repita.")
+	}
+	if plano.ManutencaoDesatualizada {
+		return falhaComDica(codigoRecusa, "manutencao_desatualizada", "A candidata exige uma versão nova do executor de manutenção.", "Atualize o par do executor pelo instalador antes de preparar.")
+	}
+	if plano.MigracaoNaPartidaPersistente != "false" {
+		return falhaComDica(codigoRecusa, "migracao_na_partida_nao_desativada", "A configuração renderizada não mantém MIGRAR_NA_PARTIDA=false no serviço da aplicação.", "Corrija o ambiente para que o web nunca migre na partida.")
+	}
+	if !plano.DestinoMigracaoConferido {
+		return falhaComDica(codigoRecusa, "destino_migracao_divergente", "O destino do migrador não corresponde ao PostgreSQL protegido pelo backup.", "Corrija DIRECT_URL e DATABASE_URL renderizados antes de preparar.")
+	}
+	return nil
 }
 
 func validarGatesPolitica(plano *planoAtualizacao, permitirMigracoes bool) *falha {

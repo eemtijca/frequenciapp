@@ -53,6 +53,7 @@ type atualizacaoConfig struct {
 	Release           string `json:"release"`
 	ReferenciaMain    string `json:"referenciaMain"`
 	PermitirMigracoes bool   `json:"permitirMigracoes"`
+	Automacao         string `json:"automacao"`
 	Imagem            string `json:"imagem"`
 }
 
@@ -117,7 +118,7 @@ func carregarConfig(caminho string) (*config, error) {
 	if err := validarChavesObjeto(cru["cifra"], []string{"tipo", "destinatario"}, []string{"arquivoChavePublica"}, "cifra"); err != nil {
 		return nil, err
 	}
-	if err := validarChavesObjeto(cru["atualizacao"], []string{"habilitada", "canal", "release", "referenciaMain", "permitirMigracoes", "imagem"}, nil, "atualizacao"); err != nil {
+	if err := validarChavesObjeto(cru["atualizacao"], []string{"habilitada", "canal", "release", "referenciaMain", "permitirMigracoes", "imagem"}, []string{"automacao"}, "atualizacao"); err != nil {
 		return nil, err
 	}
 	if bruto, existe := cru["montagemBackup"]; existe {
@@ -304,6 +305,12 @@ func (c *config) validar() error {
 			return err
 		}
 		c.Cifra.ArquivoChavePublica = chavePublica
+	}
+	if c.Atualizacao.Automacao == "" {
+		c.Atualizacao.Automacao = "manual"
+	}
+	if c.Atualizacao.Automacao != "manual" && c.Atualizacao.Automacao != "preparo" && c.Atualizacao.Automacao != "completa" {
+		return novaFalha(codigoUso, "configuracao_invalida", "A automação da atualização precisa ser manual, preparo ou completa.")
 	}
 	if c.Atualizacao.Canal != "release" && c.Atualizacao.Canal != "main" {
 		return novaFalha(codigoUso, "configuracao_invalida", "O canal de atualização precisa ser release ou main.")
