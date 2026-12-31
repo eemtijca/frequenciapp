@@ -25,24 +25,19 @@ export class ErroApi extends Error {
 
 export async function pedir<T>(caminho: string, opcoes?: RequestInit): Promise<T> {
   const resposta = await fetch(caminho, { ...opcoes, cache: "no-store" });
-  let dados: Record<string, unknown> = {};
-  try {
-    dados = (await resposta.json()) as Record<string, unknown>;
-  } catch {
-    dados = {};
+  // Um 200 que não é JSON não veio do aplicativo, e sim de uma rede que pede login, por exemplo:
+  // a leitura falha como na falta de conexão.
+  if (resposta.ok) return (await resposta.json()) as T;
+  const dados = (await resposta.json().catch(() => ({}))) as Record<string, unknown>;
+  if (resposta.status === 401 && !opcoes?.signal?.aborted && typeof window !== "undefined") {
+    // O shell escuta e devolve a pessoa para a tela de entrada.
+    window.dispatchEvent(new CustomEvent("sessao-expirada"));
   }
-  if (!resposta.ok) {
-    if (resposta.status === 401 && !opcoes?.signal?.aborted && typeof window !== "undefined") {
-      // O shell escuta e devolve a pessoa para a tela de entrada.
-      window.dispatchEvent(new CustomEvent("sessao-expirada"));
-    }
-    const mensagem =
-      typeof dados.error === "string" ? dados.error : "Não foi possível concluir a operação.";
-    const conflito = dados.conflito === true;
-    const codigo = typeof dados.codigo === "string" ? dados.codigo : undefined;
-    throw new ErroApi(mensagem, resposta.status, conflito, dados, codigo);
-  }
-  return dados as T;
+  const mensagem =
+    typeof dados.error === "string" ? dados.error : "Não foi possível concluir a operação.";
+  const conflito = dados.conflito === true;
+  const codigo = typeof dados.codigo === "string" ? dados.codigo : undefined;
+  throw new ErroApi(mensagem, resposta.status, conflito, dados, codigo);
 }
 
 export function corpoJson(dados: unknown): RequestInit {
