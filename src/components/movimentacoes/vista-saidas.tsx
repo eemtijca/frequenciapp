@@ -6,9 +6,6 @@
 // por aluno fica em Relatórios, Saídas e entradas.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
-import List from "@mui/material/List";
-import ListItem from "@mui/material/ListItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -38,7 +35,6 @@ import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 
 import { FormularioPadrao } from "@/components/layout/formulario-padrao";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
-import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
@@ -51,7 +47,6 @@ import {
   type LeituraMensalSaidas,
 } from "@/components/movimentacoes/use-historico-movimentacoes";
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
-import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { useMinutoCorrente } from "@/lib/use-relogio";
 import { Simbolo } from "../ui/mui/simbolo";
 import { NavegacaoDia } from "@/components/ui/navegacao-periodo";
@@ -76,20 +71,6 @@ interface Props {
 }
 
 type FormaJustificativa = "texto" | "catalogo";
-
-function IndicadorCarregando({ texto }: { texto: string }) {
-  return (
-    <Stack
-      direction="row"
-      spacing={1}
-      role="status"
-      sx={{ alignItems: "center", color: "text.secondary" }}
-    >
-      <CircularProgress size={16} aria-hidden="true" />
-      <TextoDeCarregamento>{texto}</TextoDeCarregamento>
-    </Stack>
-  );
-}
 
 async function lerSaidas(url: string) {
   const { saidas } = await pedir<{ saidas: SaidaAntecipada[] }>(url);
@@ -145,18 +126,22 @@ export default function VistaSaidas({
   const [erroVariante, setErroVariante] = useState<VarianteEstado>("indisponivel");
   const [recarregarDia, setRecarregarDia] = useState(0);
   const [saidaRemover, setSaidaRemover] = useState<SaidaAntecipada | null>(null);
-  /** Domingo com a lista aberta abaixo do resumo; trocar de dia fecha a lista. */
-  const [domingoAberto, setDomingoAberto] = useState<string | null>(null);
-  const verDomingo = nav.domingo !== null && domingoAberto === nav.domingo;
-  const [registrosDomingo, setRegistrosDomingo] = useState<SaidaAntecipada[]>([]);
-  const [carregandoDomingo, setCarregandoDomingo] = useState(false);
+  /** No domingo, a lista dos registros antigos só abre a pedido, abaixo do resumo. */
+  const [verDomingo, setVerDomingo] = useState(false);
+  const [listaBloqueada, setListaBloqueada] = useState(true);
+  const diaDaLista = nav.domingo ?? dia;
+  const [diaAnterior, setDiaAnterior] = useState(diaDaLista);
+  if (diaAnterior !== diaDaLista) {
+    setDiaAnterior(diaDaLista);
+    setVerDomingo(false);
+    setListaBloqueada(true);
+    setErro("");
+  }
+  const mostrarLista = !nav.resumo || verDomingo;
 
-  const diaReferencia = nav.resumo ? (nav.domingo ?? dia) : dia;
   useEffect(() => {
-    onMesVisivel?.(diaReferencia.slice(0, 7));
-  }, [diaReferencia, onMesVisivel]);
-  // Dia cuja lista foi desbloqueada: trocar de dia volta a bloquear.
-  const [diaLiberado, setDiaLiberado] = useState<string | null>(null);
+    onMesVisivel?.(diaDaLista.slice(0, 7));
+  }, [diaDaLista, onMesVisivel]);
 
   const { chaveAtiva: removendoId, executar: executarRemocao } = useAcoesPorChave();
 
@@ -183,13 +168,16 @@ export default function VistaSaidas({
 
   const alunosPorId = useMemo(() => new Map(alunos.map((aluno) => [aluno.id, aluno])), [alunos]);
 
-  const ehDoMes = dia.startsWith(mes);
+  const ehDoMes = diaDaLista.startsWith(mes);
   // Uma nova tentativa após falha mensal consulta só o dia, sem trocar o cache dos relatórios.
-  const recorteMensal = useMemo(() => ({ dia, leituraMensal }), [dia, leituraMensal]);
+  const recorteMensal = useMemo(
+    () => ({ dia: diaDaLista, leituraMensal }),
+    [diaDaLista, leituraMensal],
+  );
   const [tentarDia, setTentarDia] = useState<typeof recorteMensal | null>(null);
   const compartilhado = ehDoMes && leituraMensal.mes === mes && tentarDia !== recorteMensal;
   const { leitura: leituraDiaria, reler } = useHistoricoDiario(
-    nav.resumo || compartilhado ? null : `/api/saidas?dia=${dia}`,
+    mostrarLista && !compartilhado ? `/api/saidas?dia=${diaDaLista}` : null,
     lerSaidas,
     atualizacao + recarregarDia,
     "Não foi possível carregar as saídas.",
@@ -197,38 +185,20 @@ export default function VistaSaidas({
   const leitura = compartilhado ? leituraMensal : leituraDiaria;
   useLeituraDaVisao(ativo && !nav.resumo && leitura.estado === "carregando");
   const duranteAula = ehMomentoDeAula(momento);
-  const listaBloqueada = diaLiberado !== dia;
-  const domingoBloqueado = diaLiberado !== nav.domingo;
 
   function tentarNovamente() {
     if (compartilhado) setTentarDia(recorteMensal);
     else reler();
   }
 
-  useEffect(() => {
-    if (!verDomingo || !nav.domingo) return;
-    let viva = true;
-    pedir<{ saidas: SaidaAntecipada[] }>(`/api/saidas?dia=${nav.domingo}`)
-      .then((dados) => {
-        if (viva) setRegistrosDomingo(dados.saidas);
-      })
-      .catch(() => {
-        if (viva) setRegistrosDomingo([]);
-      })
-      .finally(() => {
-        if (viva) setCarregandoDomingo(false);
-      });
-    return () => {
-      viva = false;
-    };
-  }, [verDomingo, nav.domingo, recarregarDia, atualizacao]);
-
   const saidasDoDia = useMemo(() => {
     if (compartilhado) {
-      return leituraMensal.estado === "pronto" ? saidas.filter((saida) => saida.dia === dia) : [];
+      return leituraMensal.estado === "pronto"
+        ? saidas.filter((saida) => saida.dia === diaDaLista)
+        : [];
     }
     return leituraDiaria.estado === "pronto" ? leituraDiaria.registros : [];
-  }, [compartilhado, dia, saidas, leituraMensal, leituraDiaria]);
+  }, [compartilhado, diaDaLista, saidas, leituraMensal, leituraDiaria]);
 
   const opcoesTurma = useMemo(() => {
     const comAlunos = new Set(alunos.filter((aluno) => aluno.ativo).map((aluno) => aluno.turmaId));
@@ -389,7 +359,7 @@ export default function VistaSaidas({
         await pedir<{ ok: boolean }>(`/api/saidas/${saida.id}`, { method: "DELETE" });
         avisarSucesso("Saída removida.");
         if (ehDoMes) {
-          await onSaidasMudaram(dia.slice(0, 7));
+          await onSaidasMudaram(diaDaLista.slice(0, 7));
         } else {
           setRecarregarDia((valor) => valor + 1);
         }
@@ -424,7 +394,7 @@ export default function VistaSaidas({
     setConfirmacaoHistoricaAberta(false);
   }
 
-  const rotuloDia = dia.split("-").reverse().join("/");
+  const rotuloDia = rotuloData(diaDaLista);
   const alunoConfirmacao = alunosPorId.get(alunoId);
   const turmaConfirmacao = alunoConfirmacao ? rotuloTurma(alunoConfirmacao.turmaId) : "";
   const justificativaConfirmacao =
@@ -473,228 +443,147 @@ export default function VistaSaidas({
           onVerDomingo={() => {
             setTurmaFiltro("");
             setAlunoId("");
-            setDiaLiberado(null);
-            setCarregandoDomingo(true);
-            setDomingoAberto(nav.domingo);
+            setListaBloqueada(true);
+            setVerDomingo(true);
           }}
         />
       ) : null}
 
-      {nav.resumo && verDomingo && nav.domingo ? (
+      {!nav.resumo && (
         <Paper
-          component="section"
+          component="form"
           variant="outlined"
-          aria-label="Registros do domingo"
+          onSubmit={abrirConfirmacao}
+          noValidate
           sx={{ p: 2, boxShadow: "none" }}
         >
-          <Stack spacing={2}>
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={1}
-              sx={{
-                alignItems: { xs: "stretch", sm: "center" },
-                justifyContent: "space-between",
-              }}
-            >
-              <Typography component="h2" variant="h6" sx={{ fontWeight: 600 }}>
-                Saídas de {rotuloData(nav.domingo)}
-              </Typography>
-              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+          <Stack spacing={1} useFlexGap>
+            <Typography component="h2" variant="h6" sx={{ fontWeight: 600 }}>
+              Registrar saída
+            </Typography>
+            <FormularioPadrao
+              colunas={1}
+              acoes={
                 <Botao
-                  variante="contorno"
-                  icone={domingoBloqueado ? <Simbolo nome="lock_open" /> : <Simbolo nome="lock" />}
-                  aria-label={`${domingoBloqueado ? "Desbloquear" : "Bloquear"} remoção das saídas de ${rotuloData(nav.domingo)}`}
-                  disabled={removendoId !== null}
-                  onClick={() => setDiaLiberado(domingoBloqueado ? nav.domingo : null)}
+                  type="submit"
+                  variante="principal"
+                  carregando={enviando}
+                  disabled={opcoesLiberador.length === 0}
+                  sx={{ width: { xs: "100%", sm: "auto" } }}
                 >
-                  {domingoBloqueado ? "Desbloquear" : "Bloquear"}
+                  Registrar saída
                 </Botao>
-                <Botao variante="texto" onClick={() => setDomingoAberto(null)}>
-                  Voltar ao resumo
-                </Botao>
+              }
+            >
+              <Stack spacing={1} useFlexGap>
+                <CamposMovimentacao
+                  tipo="saida"
+                  turma={turmaFiltro}
+                  alunoId={alunoId}
+                  momento={momento}
+                  horario={horarioEfetivo}
+                  responsavel={responsavelCodigo}
+                  forma={formaJustificativa}
+                  texto={texto}
+                  justificativa={justificativa}
+                  observacao={observacao}
+                  opcoesTurma={opcoesTurma}
+                  opcoesAluno={opcoesAluno}
+                  opcoesMomento={MOMENTOS_SAIDA.map((item) => ({
+                    valor: item.codigo,
+                    rotulo: item.rotulo,
+                  }))}
+                  opcoesJustificativa={opcoesJustificativa}
+                  opcoesResponsavel={opcoesLiberador}
+                  fuso={fuso}
+                  enviando={enviando}
+                  mostrarTextoCatalogo={duranteAula}
+                  mostrarObservacao={!duranteAula && justificativa === JUSTIFICATIVA_OUTROS}
+                  catalogoEmDuasColunas
+                  descricaoResponsavel={
+                    opcoesLiberador.length === 0
+                      ? "Nenhum responsável cadastrado. Cadastre em Gestão, Configurações."
+                      : undefined
+                  }
+                  onTurma={(valor) => {
+                    setTurmaFiltro(valor);
+                    setAlunoId("");
+                  }}
+                  onAluno={setAlunoId}
+                  onMomento={setMomento}
+                  onHorario={setHorario}
+                  onResponsavel={setResponsavelCodigo}
+                  onForma={(valor) => {
+                    setFormaJustificativa(valor);
+                    if (valor === "texto") {
+                      setJustificativa("");
+                      setObservacao("");
+                      return;
+                    }
+                    setTexto("");
+                  }}
+                  onTexto={setTexto}
+                  onJustificativa={setJustificativa}
+                  onObservacao={setObservacao}
+                />
+                {erro && (
+                  <AlertaCompacto variante={erroVariante} descricao={erro} tamanho="linha" />
+                )}
               </Stack>
-            </Stack>
-            {carregandoDomingo ? (
-              <IndicadorCarregando texto="Carregando saídas..." />
-            ) : registrosDomingo.length === 0 ? (
-              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                Nenhuma saída registrada neste domingo.
-              </Typography>
-            ) : (
-              <List aria-label={`Saídas de ${rotuloData(nav.domingo)}`} disablePadding>
-                {registrosDomingo.map((saida) => {
-                  const aluno = alunosPorId.get(saida.alunoId);
-                  const nome = aluno?.nome ?? "Aluno";
-                  return (
-                    <ListItem
-                      key={saida.id}
-                      divider
-                      sx={{ alignItems: "flex-start", gap: 2, px: 0 }}
-                    >
-                      <Box sx={{ minWidth: 0, flex: 1 }}>
-                        <Typography
-                          variant="body2"
-                          sx={{ fontWeight: 600, overflowWrap: "anywhere" }}
-                        >
-                          {nome}
-                        </Typography>
-                        <CaixasDeInfo
-                          itens={partesDaSaida(
-                            saida,
-                            saida.turmaHistoricaNome ?? "Turma histórica desconhecida",
-                          )}
-                          sx={{ mt: 1 }}
-                        />
-                      </Box>
-                      {!domingoBloqueado && (
-                        <BotaoIcone
-                          rotulo={`Remover saída de ${nome}`}
-                          variante="texto"
-                          icone={<Simbolo nome="delete" />}
-                          sx={{ color: "falta.texto" }}
-                          disabled={removendoId === saida.id}
-                          onClick={() => setSaidaRemover(saida)}
-                        />
-                      )}
-                    </ListItem>
-                  );
-                })}
-              </List>
-            )}
+            </FormularioPadrao>
           </Stack>
         </Paper>
-      ) : null}
+      )}
 
-      {!nav.resumo && (
-        <>
-          <Paper
-            component="form"
-            variant="outlined"
-            onSubmit={abrirConfirmacao}
-            noValidate
-            sx={{ p: 2, boxShadow: "none" }}
-          >
-            <Stack spacing={1} useFlexGap>
-              <Typography component="h2" variant="h6" sx={{ fontWeight: 600 }}>
-                Registrar saída
-              </Typography>
-              <FormularioPadrao
-                colunas={1}
-                acoes={
-                  <Botao
-                    type="submit"
-                    variante="principal"
-                    carregando={enviando}
-                    disabled={opcoesLiberador.length === 0}
-                    sx={{ width: { xs: "100%", sm: "auto" } }}
-                  >
-                    Registrar saída
-                  </Botao>
-                }
-              >
-                <Stack spacing={1} useFlexGap>
-                  <CamposMovimentacao
-                    tipo="saida"
-                    turma={turmaFiltro}
-                    alunoId={alunoId}
-                    momento={momento}
-                    horario={horarioEfetivo}
-                    responsavel={responsavelCodigo}
-                    forma={formaJustificativa}
-                    texto={texto}
-                    justificativa={justificativa}
-                    observacao={observacao}
-                    opcoesTurma={opcoesTurma}
-                    opcoesAluno={opcoesAluno}
-                    opcoesMomento={MOMENTOS_SAIDA.map((item) => ({
-                      valor: item.codigo,
-                      rotulo: item.rotulo,
-                    }))}
-                    opcoesJustificativa={opcoesJustificativa}
-                    opcoesResponsavel={opcoesLiberador}
-                    fuso={fuso}
-                    enviando={enviando}
-                    mostrarTextoCatalogo={duranteAula}
-                    mostrarObservacao={!duranteAula && justificativa === JUSTIFICATIVA_OUTROS}
-                    catalogoEmDuasColunas
-                    descricaoResponsavel={
-                      opcoesLiberador.length === 0
-                        ? "Nenhum responsável cadastrado. Cadastre em Gestão, Configurações."
-                        : undefined
-                    }
-                    onTurma={(valor) => {
-                      setTurmaFiltro(valor);
-                      setAlunoId("");
-                    }}
-                    onAluno={setAlunoId}
-                    onMomento={setMomento}
-                    onHorario={setHorario}
-                    onResponsavel={setResponsavelCodigo}
-                    onForma={(valor) => {
-                      setFormaJustificativa(valor);
-                      if (valor === "texto") {
-                        setJustificativa("");
-                        setObservacao("");
-                        return;
-                      }
-                      setTexto("");
-                    }}
-                    onTexto={setTexto}
-                    onJustificativa={setJustificativa}
-                    onObservacao={setObservacao}
-                  />
-                  {erro && (
-                    <AlertaCompacto variante={erroVariante} descricao={erro} tamanho="linha" />
-                  )}
-                </Stack>
-              </FormularioPadrao>
-            </Stack>
-          </Paper>
-
-          <HistoricoDiarioMovimentacoes
-            titulo={`Saídas de ${rotuloDia}`}
-            carregando={leitura.estado === "carregando"}
-            falha={leitura.estado === "falha" ? leitura.falha : undefined}
-            onTentarNovamente={tentarNovamente}
-            textoCarregando="Carregando saídas..."
-            textoVazio="Nenhuma saída registrada neste dia."
-            acao={
-              <Botao
-                variante="contorno"
-                icone={listaBloqueada ? <Simbolo nome="lock_open" /> : <Simbolo nome="lock" />}
-                aria-label={`${listaBloqueada ? "Desbloquear" : "Bloquear"} remoção das saídas de ${rotuloDia}`}
-                disabled={removendoId !== null}
-                onClick={() => setDiaLiberado(listaBloqueada ? dia : null)}
-              >
-                {listaBloqueada ? "Desbloquear" : "Bloquear"}
-              </Botao>
-            }
-            registros={saidasDoDia.map((saida) => {
-              const nome = alunosPorId.get(saida.alunoId)?.nome ?? "Aluno";
-              const dataRegistro = dataNoFuso(saida.criadoEm, fuso);
-              const horaRegistro = horaNoFuso(saida.criadoEm, fuso);
-              return {
-                id: saida.id,
-                nome,
-                itens: partesDaSaida(
-                  saida,
-                  saida.turmaHistoricaNome ?? "Turma histórica desconhecida",
-                ),
-                rodape: `Liberado por ${saida.liberadoPorNome ?? "registro anterior"}${dataRegistro && horaRegistro ? ` em ${dataRegistro} às ${horaRegistro}` : ""}`,
-                acao: !listaBloqueada && (
-                  <BotaoIcone
-                    rotulo={`Remover saída de ${nome}`}
-                    variante="texto"
-                    icone={<Simbolo nome="delete" />}
-                    sx={{ color: "falta.texto" }}
-                    disabled={removendoId === saida.id}
-                    onClick={() => remover(saida)}
-                  />
-                ),
-              };
-            })}
-          />
-        </>
+      {mostrarLista && (
+        <HistoricoDiarioMovimentacoes
+          titulo={`Saídas de ${rotuloDia}`}
+          carregando={leitura.estado === "carregando"}
+          falha={leitura.estado === "falha" ? leitura.falha : undefined}
+          onTentarNovamente={tentarNovamente}
+          textoCarregando="Carregando saídas..."
+          textoVazio="Nenhuma saída registrada neste dia."
+          acao={
+            <Botao
+              variante="contorno"
+              icone={listaBloqueada ? <Simbolo nome="lock_open" /> : <Simbolo nome="lock" />}
+              aria-label={`${listaBloqueada ? "Desbloquear" : "Bloquear"} remoção das saídas de ${rotuloDia}`}
+              disabled={removendoId !== null}
+              onClick={() => setListaBloqueada(!listaBloqueada)}
+            >
+              {listaBloqueada ? "Desbloquear" : "Bloquear"}
+            </Botao>
+          }
+          registros={saidasDoDia.map((saida) => {
+            const nome = alunosPorId.get(saida.alunoId)?.nome ?? "Aluno";
+            const dataRegistro = dataNoFuso(saida.criadoEm, fuso);
+            const horaRegistro = horaNoFuso(saida.criadoEm, fuso);
+            return {
+              id: saida.id,
+              nome,
+              itens: partesDaSaida(
+                saida,
+                saida.turmaHistoricaNome ?? "Turma histórica desconhecida",
+              ),
+              rodape: `Liberado por ${saida.liberadoPorNome ?? "registro anterior"}${dataRegistro && horaRegistro ? ` em ${dataRegistro} às ${horaRegistro}` : ""}`,
+              acao: !listaBloqueada && (
+                <BotaoIcone
+                  rotulo={`Remover saída de ${nome}`}
+                  variante="texto"
+                  icone={<Simbolo nome="delete" />}
+                  sx={{ color: "falta.texto" }}
+                  disabled={removendoId === saida.id}
+                  onClick={() => remover(saida)}
+                />
+              ),
+            };
+          })}
+        />
+      )}
+      {verDomingo && (
+        <Botao variante="texto" onClick={() => setVerDomingo(false)} sx={{ alignSelf: "start" }}>
+          Voltar ao resumo
+        </Botao>
       )}
       <DialogoConfirmacao
         aberto={confirmacaoAberta}

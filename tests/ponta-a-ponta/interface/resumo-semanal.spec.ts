@@ -1,8 +1,8 @@
 // Resumo semanal: calendário, seções recolhíveis, atualização e filtros das movimentações.
 import { expect, test } from "@playwright/test";
-import { rotuloDataCurta } from "@/domain/frequencia";
+import { rotuloData, rotuloDataCurta } from "@/domain/frequencia";
 import { semanaEncerrada } from "@/domain/resumo-semana";
-import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
+import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { escolherDomingo, ultimoDomingo } from "../helpers/calendario-historico";
 import { abrirDiaSeResumo, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 
@@ -171,4 +171,85 @@ test("Saídas também limpa o filtro de turma ao abrir um dia pelo resumo", asyn
   await resumo.locator("[data-dia]").first().click();
   await expect(page.locator("#saida-turma")).toContainText("Todas as turmas");
   await expect(page.getByRole("heading", { name: "Registrar saída", exact: true })).toBeVisible();
+});
+
+test("os registros antigos do domingo abrem a pedido e fecham ao trocar de dia", async ({
+  page,
+}) => {
+  const domingo = ultimoDomingo();
+  // A API recusa domingo: só registros anteriores a essa regra existem no banco.
+  await comBanco(async (cliente) => {
+    const { rows } = await cliente.query<{ id: string; turma: string }>(
+      "select id, turma_id as turma from alunos where nome = 'E2E Aluno Um'",
+    );
+    const aluno = rows[0];
+    if (!aluno) throw new Error("Aluno da massa não encontrado.");
+    await cliente.query(
+      "insert into saidas_antecipadas (aluno_id, dia, momento, texto) values ($1, $2, 'aula_1', 'Saída sintética de domingo') on conflict do nothing",
+      [aluno.id, domingo],
+    );
+    await cliente.query(
+      "insert into entradas_atrasadas (aluno_id, turma_id, turma_rotulo, dia, horario, motivo, registrado_por_nome) values ($1, $2, 'E2E Ano A', $3, '08:10', 'Entrada sintética de domingo', 'Equipe E2E') on conflict do nothing",
+      [aluno.id, aluno.turma, domingo],
+    );
+  });
+  await page.goto("/");
+  await aguardarHidratacao(page);
+  await trocarVisao(page, "Saídas e Entradas", "saidas");
+  const resumo = page.getByRole("region", { name: "Resumo da semana", exact: true });
+  const abrir = resumo.getByRole("button", { name: "Ver registros do domingo", exact: true });
+  const voltar = page.getByRole("button", { name: "Voltar ao resumo", exact: true });
+
+  await escolherDomingo(page, "#dia-saidas", domingo);
+  await abrir.click();
+  const saidas = page.getByRole("list", { name: `Saídas de ${rotuloData(domingo)}`, exact: true });
+  const remover = saidas.getByRole("button", { name: "Remover saída de E2E Aluno Um" });
+  await expect(saidas).toContainText("Saída sintética de domingo");
+  const desbloquear = page.getByRole("button", { name: /^Desbloquear remoção das saídas de/ });
+  await desbloquear.click();
+  await expect(remover).toBeVisible();
+
+  // Ao reabrir, a lista volta bloqueada.
+  await voltar.click();
+  await abrir.click();
+  await expect(saidas).toContainText("Saída sintética de domingo");
+  await expect(remover).toHaveCount(0);
+  await desbloquear.click();
+
+  // A volta ao mesmo domingo recomeça no resumo, com a lista fechada e bloqueada.
+  await resumo.locator("[data-dia]").first().click();
+  await expect(page.getByRole("heading", { name: "Registrar saída", exact: true })).toBeVisible();
+  await escolherDomingo(page, "#dia-saidas", domingo);
+  await expect(resumo).toBeVisible();
+  await expect(saidas).toHaveCount(0);
+  await abrir.click();
+  await expect(saidas).toContainText("Saída sintética de domingo");
+  await expect(remover).toHaveCount(0);
+
+  await desbloquear.click();
+  await remover.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remover" }).click();
+  await expect(
+    page.getByText("Nenhuma saída registrada neste dia.", { exact: true }),
+  ).toBeVisible();
+  await voltar.click();
+  await expect(page.getByRole("heading", { name: /^Saídas de / })).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Entradas", exact: true }).click();
+  await escolherDomingo(page, "#entrada-dia", domingo);
+  const entradas = page.getByRole("list", { name: `Entradas em ${rotuloData(domingo)}` });
+  for (const visita of ["primeira", "segunda"]) {
+    await test.step(`${visita} visita`, async () => {
+      await expect(entradas).toHaveCount(0);
+      await abrir.click();
+      await expect(entradas).toContainText("Entrada sintética de domingo");
+      await resumo.locator("[data-dia]").first().click();
+      await expect(resumo).toHaveCount(0);
+      await escolherDomingo(page, "#entrada-dia", domingo);
+    });
+  }
+  await abrir.click();
+  await expect(entradas).toBeVisible();
+  await voltar.click();
+  await expect(entradas).toHaveCount(0);
 });

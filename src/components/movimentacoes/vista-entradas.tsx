@@ -1,9 +1,8 @@
 "use client";
 
 // Registro e consulta de chegadas atrasadas com envio revisado para aba própria.
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -29,7 +28,6 @@ import { useAvisosDaSessao } from "@/lib/avisos";
 import { FormularioPadrao } from "@/components/layout/formulario-padrao";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
-import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { CamposMovimentacao } from "@/components/movimentacoes/campos-movimentacao";
 import { VistaResumoMovimentacoes } from "@/components/movimentacoes/resumo-semana-movimentacoes";
@@ -37,7 +35,6 @@ import { ListaDados } from "@/components/ui/mui/lista-dados";
 import { HistoricoDiarioMovimentacoes } from "@/components/movimentacoes/historico-diario-movimentacoes";
 import { useHistoricoDiario } from "@/components/movimentacoes/use-historico-movimentacoes";
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
-import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { useMinutoCorrente } from "@/lib/use-relogio";
 import { Simbolo } from "../ui/mui/simbolo";
 import { NavegacaoDia } from "@/components/ui/navegacao-periodo";
@@ -53,20 +50,6 @@ interface Props {
   atualizacao?: number;
 }
 const OPCOES_MOMENTO = MOMENTOS_SAIDA.map((item) => ({ valor: item.codigo, rotulo: item.rotulo }));
-
-function IndicadorCarregando({ texto }: { texto: string }) {
-  return (
-    <Stack
-      direction="row"
-      spacing={1}
-      role="status"
-      sx={{ alignItems: "center", color: "text.secondary" }}
-    >
-      <CircularProgress size={16} aria-hidden="true" />
-      <TextoDeCarregamento>{texto}</TextoDeCarregamento>
-    </Stack>
-  );
-}
 
 async function lerEntradas(url: string) {
   const { entradas } = await pedir<{ entradas: EntradaAtrasada[] }>(url);
@@ -108,13 +91,20 @@ export default function VistaEntradas({
   const [erro, setErro] = useState("");
   const [versao, setVersao] = useState(0);
   const [remover, setRemover] = useState<EntradaAtrasada | null>(null);
-  /** Domingo com a lista aberta abaixo do resumo; trocar de dia fecha a lista. */
-  const [domingoAberto, setDomingoAberto] = useState<string | null>(null);
-  const verDomingo = nav.domingo !== null && domingoAberto === nav.domingo;
-  const [entradasDomingo, setEntradasDomingo] = useState<EntradaAtrasada[]>([]);
-  const [carregandoDomingo, setCarregandoDomingo] = useState(false);
+  /** No domingo, a lista dos registros antigos só abre a pedido, abaixo do resumo. */
+  const [verDomingo, setVerDomingo] = useState(false);
+  const diaDaLista = nav.domingo ?? dia;
+  const [diaAnterior, setDiaAnterior] = useState(diaDaLista);
+  if (diaAnterior !== diaDaLista) {
+    setDiaAnterior(diaDaLista);
+    setVerDomingo(false);
+    setErro("");
+  }
+  const mostrarLista = !nav.resumo || verDomingo;
   const { leitura, reler } = useHistoricoDiario(
-    nav.resumo ? null : `/api/entradas?de=${dia}&ate=${dia}${turma ? `&turmaId=${turma}` : ""}`,
+    mostrarLista
+      ? `/api/entradas?de=${diaDaLista}&ate=${diaDaLista}${turma ? `&turmaId=${turma}` : ""}`
+      : null,
     lerEntradas,
     atualizacao + versao,
     "Não foi possível carregar as entradas.",
@@ -122,24 +112,6 @@ export default function VistaEntradas({
   const carregando = leitura.estado === "carregando";
   useLeituraDaVisao(ativo && !nav.resumo && carregando);
   const entradas = leitura.estado === "pronto" ? leitura.registros : [];
-
-  useEffect(() => {
-    if (!verDomingo || !nav.domingo) return;
-    let viva = true;
-    pedir<{ entradas: EntradaAtrasada[] }>(`/api/entradas?de=${nav.domingo}&ate=${nav.domingo}`)
-      .then((dados) => {
-        if (viva) setEntradasDomingo(dados.entradas);
-      })
-      .catch(() => {
-        if (viva) setEntradasDomingo([]);
-      })
-      .finally(() => {
-        if (viva) setCarregandoDomingo(false);
-      });
-    return () => {
-      viva = false;
-    };
-  }, [verDomingo, nav.domingo, versao, atualizacao]);
 
   const { chaveAtiva, executar: executarPorChave } = useAcoesPorChave();
   const executando = chaveAtiva !== null;
@@ -300,197 +272,131 @@ export default function VistaEntradas({
           onVerDomingo={() => {
             setTurma("");
             setAlunoId("");
-            setCarregandoDomingo(true);
-            setDomingoAberto(nav.domingo);
+            setVerDomingo(true);
           }}
         />
       ) : null}
-      {nav.resumo && verDomingo && nav.domingo ? (
+      {!nav.resumo && (
         <Paper
-          component="section"
+          component="form"
           variant="outlined"
-          aria-label="Registros do domingo"
+          onSubmit={abrirConfirmacao}
+          noValidate
           sx={{ p: 2, boxShadow: "none" }}
         >
-          <Stack spacing={2}>
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={1}
-              sx={{
-                alignItems: { xs: "stretch", sm: "center" },
-                justifyContent: "space-between",
-              }}
+          <Stack spacing={1} useFlexGap>
+            <Typography component="h2" variant="h6" sx={{ fontWeight: 600 }}>
+              Registrar entrada
+            </Typography>
+            <FormularioPadrao
+              colunas={1}
+              acoes={
+                <Botao
+                  variante="principal"
+                  type="submit"
+                  disabled={
+                    !alunoId ||
+                    !momento ||
+                    !responsavelCodigo ||
+                    carregando ||
+                    opcoesResponsavel.length === 0 ||
+                    (formaJustificativa === "catalogo" && !justificativa)
+                  }
+                  carregando={executando}
+                  sx={{ width: { xs: "100%", sm: "auto" } }}
+                >
+                  Registrar entrada
+                </Botao>
+              }
             >
-              <Typography component="h2" variant="h6" sx={{ fontWeight: 600 }}>
-                Entradas de {rotuloData(nav.domingo)}
-              </Typography>
-              <Botao variante="texto" onClick={() => setDomingoAberto(null)}>
-                Voltar ao resumo
-              </Botao>
-            </Stack>
-            {carregandoDomingo ? (
-              <IndicadorCarregando texto="Carregando entradas..." />
-            ) : entradasDomingo.length === 0 ? (
-              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                Nenhuma entrada registrada neste domingo.
-              </Typography>
-            ) : (
-              <Stack divider={<Box sx={{ borderTop: "1px solid", borderColor: "divider" }} />}>
-                {entradasDomingo.map((entrada) => (
-                  <Stack
-                    key={entrada.id}
-                    direction="row"
-                    spacing={2}
-                    sx={{ alignItems: "flex-start", py: 1 }}
-                  >
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography
-                        variant="body2"
-                        sx={{ fontWeight: 600, overflowWrap: "anywhere" }}
-                      >
-                        {entrada.nome}
-                      </Typography>
-                      <CaixasDeInfo
-                        itens={[
-                          entrada.turmaRotulo,
-                          entrada.horario,
-                          entrada.momento ? rotuloMomento(entrada.momento) : "",
-                        ]}
-                        sx={{ mt: 1 }}
-                      />
-                      <CaixasDeInfo itens={partesDoMotivo(entrada.motivo)} sx={{ mt: 1 }} />
-                    </Box>
-                    <BotaoIcone
-                      rotulo={`Remover entrada de ${entrada.nome}`}
-                      variante="texto"
-                      icone={<Simbolo nome="delete" />}
-                      sx={{ color: "falta.texto" }}
-                      disabled={executando}
-                      onClick={() => setRemover(entrada)}
-                    />
-                  </Stack>
-                ))}
+              <Stack spacing={1} useFlexGap>
+                <CamposMovimentacao
+                  tipo="entrada"
+                  turma={turma}
+                  alunoId={alunoId}
+                  momento={momento}
+                  horario={horarioEfetivo}
+                  responsavel={responsavelCodigo}
+                  forma={formaJustificativa}
+                  texto={motivo}
+                  justificativa={justificativa}
+                  observacao={observacao}
+                  opcoesTurma={opcoesTurma}
+                  opcoesAluno={opcoesAluno}
+                  opcoesMomento={OPCOES_MOMENTO}
+                  opcoesJustificativa={opcoesJustificativa}
+                  opcoesResponsavel={opcoesResponsavel}
+                  fuso={fuso}
+                  enviando={executando}
+                  textoObrigatorio
+                  mostrarObservacao
+                  responsavelDepois
+                  descricaoResponsavel={
+                    opcoesResponsavel.length === 0
+                      ? "Nenhum responsável cadastrado. Cadastre em Gestão, Configurações."
+                      : undefined
+                  }
+                  onTurma={(valor) => {
+                    setTurma(valor);
+                    setErro("");
+                    setAlunoId("");
+                  }}
+                  onAluno={setAlunoId}
+                  onMomento={setMomento}
+                  onHorario={setHorario}
+                  onResponsavel={setResponsavelCodigo}
+                  onForma={(valor) => {
+                    setFormaJustificativa(valor);
+                    setMotivo("");
+                    setJustificativa("");
+                    setObservacao("");
+                  }}
+                  onTexto={setMotivo}
+                  onJustificativa={setJustificativa}
+                  onObservacao={setObservacao}
+                />
               </Stack>
-            )}
+            </FormularioPadrao>
           </Stack>
         </Paper>
-      ) : null}
-      {!nav.resumo && (
-        <>
-          <Paper
-            component="form"
-            variant="outlined"
-            onSubmit={abrirConfirmacao}
-            noValidate
-            sx={{ p: 2, boxShadow: "none" }}
-          >
-            <Stack spacing={1} useFlexGap>
-              <Typography component="h2" variant="h6" sx={{ fontWeight: 600 }}>
-                Registrar entrada
-              </Typography>
-              <FormularioPadrao
-                colunas={1}
-                acoes={
-                  <Botao
-                    variante="principal"
-                    type="submit"
-                    disabled={
-                      !alunoId ||
-                      !momento ||
-                      !responsavelCodigo ||
-                      carregando ||
-                      opcoesResponsavel.length === 0 ||
-                      (formaJustificativa === "catalogo" && !justificativa)
-                    }
-                    carregando={executando}
-                    sx={{ width: { xs: "100%", sm: "auto" } }}
-                  >
-                    Registrar entrada
-                  </Botao>
-                }
-              >
-                <Stack spacing={1} useFlexGap>
-                  <CamposMovimentacao
-                    tipo="entrada"
-                    turma={turma}
-                    alunoId={alunoId}
-                    momento={momento}
-                    horario={horarioEfetivo}
-                    responsavel={responsavelCodigo}
-                    forma={formaJustificativa}
-                    texto={motivo}
-                    justificativa={justificativa}
-                    observacao={observacao}
-                    opcoesTurma={opcoesTurma}
-                    opcoesAluno={opcoesAluno}
-                    opcoesMomento={OPCOES_MOMENTO}
-                    opcoesJustificativa={opcoesJustificativa}
-                    opcoesResponsavel={opcoesResponsavel}
-                    fuso={fuso}
-                    enviando={executando}
-                    textoObrigatorio
-                    mostrarObservacao
-                    responsavelDepois
-                    descricaoResponsavel={
-                      opcoesResponsavel.length === 0
-                        ? "Nenhum responsável cadastrado. Cadastre em Gestão, Configurações."
-                        : undefined
-                    }
-                    onTurma={(valor) => {
-                      setTurma(valor);
-                      setErro("");
-                      setAlunoId("");
-                    }}
-                    onAluno={setAlunoId}
-                    onMomento={setMomento}
-                    onHorario={setHorario}
-                    onResponsavel={setResponsavelCodigo}
-                    onForma={(valor) => {
-                      setFormaJustificativa(valor);
-                      setMotivo("");
-                      setJustificativa("");
-                      setObservacao("");
-                    }}
-                    onTexto={setMotivo}
-                    onJustificativa={setJustificativa}
-                    onObservacao={setObservacao}
-                  />
-                </Stack>
-              </FormularioPadrao>
-            </Stack>
-          </Paper>
-          {erro && <AlertaCompacto variante="dados_invalidos" descricao={erro} tamanho="linha" />}
-          <HistoricoDiarioMovimentacoes
-            titulo={`Entradas em ${rotuloData(dia)}`}
-            rotuloRegiao="Entradas registradas"
-            carregando={carregando}
-            falha={leitura.estado === "falha" ? leitura.falha : undefined}
-            onTentarNovamente={reler}
-            textoCarregando="Carregando entradas..."
-            textoVazio="Nenhuma entrada registrada neste recorte."
-            registros={entradas.map((entrada) => ({
-              id: entrada.id,
-              nome: entrada.nome,
-              itens: [
-                entrada.turmaRotulo,
-                entrada.horario,
-                entrada.momento ? rotuloMomento(entrada.momento) : "",
-                ...partesDoMotivo(entrada.motivo),
-              ],
-              rodape: `Responsável pelo registro: ${entrada.responsavelRegistroNome ?? entrada.registradoPorNome}`,
-              acao: (
-                <BotaoIcone
-                  rotulo={`Remover entrada de ${entrada.nome}`}
-                  variante="texto"
-                  icone={<Simbolo nome="delete" />}
-                  sx={{ color: "falta.texto" }}
-                  disabled={executando}
-                  onClick={() => setRemover(entrada)}
-                />
-              ),
-            }))}
-          />
-        </>
+      )}
+      {erro && <AlertaCompacto variante="dados_invalidos" descricao={erro} tamanho="linha" />}
+      {mostrarLista && (
+        <HistoricoDiarioMovimentacoes
+          titulo={`Entradas em ${rotuloData(diaDaLista)}`}
+          rotuloRegiao="Entradas registradas"
+          carregando={carregando}
+          falha={leitura.estado === "falha" ? leitura.falha : undefined}
+          onTentarNovamente={reler}
+          textoCarregando="Carregando entradas..."
+          textoVazio="Nenhuma entrada registrada neste recorte."
+          registros={entradas.map((entrada) => ({
+            id: entrada.id,
+            nome: entrada.nome,
+            itens: [
+              entrada.turmaRotulo,
+              entrada.horario,
+              entrada.momento ? rotuloMomento(entrada.momento) : "",
+              ...partesDoMotivo(entrada.motivo),
+            ],
+            rodape: `Responsável pelo registro: ${entrada.responsavelRegistroNome ?? entrada.registradoPorNome}`,
+            acao: (
+              <BotaoIcone
+                rotulo={`Remover entrada de ${entrada.nome}`}
+                variante="texto"
+                icone={<Simbolo nome="delete" />}
+                sx={{ color: "falta.texto" }}
+                disabled={executando}
+                onClick={() => setRemover(entrada)}
+              />
+            ),
+          }))}
+        />
+      )}
+      {verDomingo && (
+        <Botao variante="texto" onClick={() => setVerDomingo(false)} sx={{ alignSelf: "start" }}>
+          Voltar ao resumo
+        </Botao>
       )}
       <DialogoConfirmacao
         aberto={confirmacaoAberta}
