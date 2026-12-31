@@ -143,6 +143,8 @@ test.describe("Google Planilhas", () => {
       name: "Corrigir cabeçalho e datas de todas as turmas",
       exact: true,
     });
+    // Enquanto a janela fecha, a tela atrás dela não recebe digitação.
+    await expect(apresentacao).toHaveCount(0);
     await cartao.getByLabel("Ano das datas sem ano").fill("2026");
     await corrigir.click();
     await expect(
@@ -252,8 +254,13 @@ test.describe("Google Planilhas", () => {
     await selecionarCategoriaConfiguracoes(page, "Planilhas");
     await selecionarAcaoPlanilha(cartao, "Configurar");
     await cartao.getByRole("button", { name: "Zona de risco" }).click();
-    const fecharAviso = page.getByRole("button", { name: "Fechar aviso" }).first();
-    if (await fecharAviso.isVisible().catch(() => false)) await fecharAviso.click();
+    // O botão ainda se desloca enquanto a zona abre, e o toque se perderia.
+    await expect(
+      cartao
+        .locator(".MuiCollapse-root")
+        .filter({ has: page.getByRole("button", { name: "Desconectar" }) })
+        .last(),
+    ).toHaveClass(/MuiCollapse-entered/);
     await cartao.getByRole("button", { name: "Desconectar" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Desconectar" }).click();
     await expect(

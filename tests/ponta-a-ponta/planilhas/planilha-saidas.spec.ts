@@ -4,16 +4,27 @@ import {
   abrirConfiguracoesDaGestao,
   selecionarCategoriaConfiguracoes,
 } from "../../helpers/categorias-configuracoes";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { mesSeguinte, nomeDoMes, rotuloMes } from "@/domain/frequencia";
 import { criarGoogleFalso, type GoogleFalso } from "../../helpers/google-falso";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
+import { escolherMesNoPeriodo } from "../helpers/calendario";
 import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 import { selecionarAcaoPlanilha } from "../helpers/planilhas";
 
 const ABA = "Saiu mais cedo";
+const DIA_DA_SAIDA = "2026-08-10";
 
 let google: GoogleFalso;
+
+/** A janela abre no mês corrente, que pode já ser de outro ano. */
+const escolherMesDaSaida = (page: Page) =>
+  escolherMesNoPeriodo(
+    page,
+    page.getByRole("dialog"),
+    "Mês do envio das saídas e entradas",
+    DIA_DA_SAIDA.slice(0, 7),
+  );
 
 test.describe("Google Planilhas de saídas", () => {
   test.beforeAll(async () => {
@@ -40,7 +51,8 @@ test.describe("Google Planilhas de saídas", () => {
       );
       await cliente.query(
         `insert into saidas_antecipadas (aluno_id, dia, momento, justificativa)
-         select id, date '2026-08-10', 'aula_1', 'C' from alunos where nome = 'E2E Aluno Um'`,
+         select id, $1::date, 'aula_1', 'C' from alunos where nome = 'E2E Aluno Um'`,
+        [DIA_DA_SAIDA],
       );
     });
   });
@@ -103,11 +115,7 @@ test.describe("Google Planilhas de saídas", () => {
     // Envio pela vista Saídas.
     await trocarVisao(page, "Saídas e Entradas", "saidas");
     await page.getByRole("button", { name: "Enviar saídas e entradas para a planilha" }).click();
-    await page.getByRole("button", { name: /Mês do envio das saídas e entradas/ }).click();
-    await page
-      .getByRole("dialog", { name: "Mês do envio das saídas e entradas" })
-      .getByRole("button", { name: "Agosto" })
-      .click();
+    await escolherMesDaSaida(page);
     const dialogo = page.getByRole("dialog");
     await expect(dialogo.getByText(/1 linha nova/)).toBeVisible();
     // As entradas participam do mesmo diálogo, agora com a aba Entradas já preparada.
@@ -129,11 +137,7 @@ test.describe("Google Planilhas de saídas", () => {
 
     // A reabertura volta ao mês corrente; a duplicação precisa ser conferida em agosto.
     await page.getByRole("button", { name: "Enviar saídas e entradas para a planilha" }).click();
-    await page.getByRole("button", { name: /Mês do envio das saídas e entradas/ }).click();
-    await page
-      .getByRole("dialog", { name: "Mês do envio das saídas e entradas" })
-      .getByRole("button", { name: "Agosto", exact: true })
-      .click();
+    await escolherMesDaSaida(page);
     // Saídas e Entradas (já preparada) mostram, cada uma, zero linhas novas.
     await expect(page.getByRole("dialog").getByText(/0 linhas novas/)).toHaveCount(2);
     await page.getByRole("dialog").getByRole("button", { name: "Enviar" }).click();
