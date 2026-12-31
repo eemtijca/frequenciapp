@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const tempoLimiteFetchAtualizacao = 10 * time.Minute
+var tempoLimiteOperacaoGitRemota = 10 * time.Minute
 
 type alvoRevisao struct {
 	Canal      string
@@ -141,13 +141,25 @@ func executarGit(ctx context.Context, diretorio string, credencial *syscall.Cred
 	argumentos = append(argumentos, args...)
 	comando := exec.CommandContext(ctx, "git", argumentos...)
 	comando.Env = ambienteGit()
+	atributos := &syscall.SysProcAttr{Setpgid: true}
 	if credencial != nil {
-		comando.SysProcAttr = &syscall.SysProcAttr{Credential: credencial}
+		atributos.Credential = credencial
 	}
+	comando.SysProcAttr = atributos
+	comando.Cancel = func() error {
+		if comando.Process == nil {
+			return os.ErrProcessDone
+		}
+		return syscall.Kill(-comando.Process.Pid, syscall.SIGTERM)
+	}
+	comando.WaitDelay = 10 * time.Second
 	var saida, stderr bytes.Buffer
 	comando.Stdout = &saida
 	comando.Stderr = &stderr
 	err := comando.Run()
+	if ctx.Err() != nil && comando.Process != nil {
+		_ = syscall.Kill(-comando.Process.Pid, syscall.SIGKILL)
+	}
 	resultado := resultadoGit{saida: saida.Bytes(), stderr: stderr.Bytes(), err: err, executou: true}
 	if err == nil {
 		return resultado
@@ -215,7 +227,9 @@ func lerRemotas(ctx context.Context, diretorio, remoto string, padroes ...string
 	}
 	args = append(args, remoto)
 	args = append(args, padroes...)
-	saida, err := exigirGit(ctx, diretorio, "falha_git", args...)
+	ctxRemoto, cancelar := context.WithTimeout(ctx, tempoLimiteOperacaoGitRemota)
+	defer cancelar()
+	saida, err := exigirGit(ctxRemoto, diretorio, "falha_git", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +415,7 @@ func executarFetchReferencias(ctx context.Context, cfg *config) (string, error) 
 		return "", err
 	}
 	diretorio := cfg.DiretorioCompose
-	ctxFetch, cancelar := context.WithTimeout(ctx, tempoLimiteFetchAtualizacao)
+	ctxFetch, cancelar := context.WithTimeout(ctx, tempoLimiteOperacaoGitRemota)
 	defer cancelar()
 	raso, err := repositorioRaso(ctxFetch, diretorio)
 	if err != nil {
