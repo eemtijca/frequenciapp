@@ -15,6 +15,7 @@ const ATUALIZACAO_ATIVA = {
   release: "v1.2.3",
   referenciaMain: "origin/validada",
   permitirMigracoes: true,
+  automacao: "manual",
   imagem: "ghcr.io/exemplo/executor",
 };
 
@@ -433,4 +434,32 @@ it("recusa combinar executor ou manutencao com aplicação ou planejamento", (t)
     assert.equal(previa.etapas[0].detalhes.somenteConfig, true);
   }
   assert.equal(fs.readlinkSync(atual), alvo);
+});
+
+it("aceita --automacao fechada, recusa valor inválido e sobrepõe o arquivo", (t) => {
+  const { raiz, padrao, atual } = preparar(t);
+  const previa = lerPrevia(rodar(raiz, [...PREVIA_JSON, "--automacao", "completa"]));
+  assert.equal(previa.etapas[0].detalhes.configuracao.atualizacao.automacao, "completa");
+  const invalida = rodar(raiz, [...PREVIA_JSON, "--automacao", "automatica"]);
+  assert.equal(invalida.codigo, 2);
+  assert.match(JSON.parse(invalida.stdout).erros[0].mensagem, /Valor inválido para --automacao/);
+
+  escrever(padrao, JSON.stringify({ automacao: "preparo" }));
+  const porArquivo = lerPrevia(rodar(raiz, [...PREVIA_JSON, "--config", padrao]));
+  assert.equal(porArquivo.etapas[0].detalhes.configuracao.atualizacao.automacao, "preparo");
+  const sobrescrito = lerPrevia(
+    rodar(raiz, [...PREVIA_JSON, "--config", padrao, "--automacao", "manual"]),
+  );
+  assert.equal(sobrescrito.etapas[0].detalhes.configuracao.atualizacao.automacao, "manual");
+  const publicada = rodar(
+    raiz,
+    ["executor", "--modo-teste", "--somente-config", "--automacao", "preparo", "--sim", "--json"],
+    { confirmar: true },
+  );
+  assert.equal(publicada.codigo, 0, publicada.stderr || publicada.stdout);
+  const par = JSON.parse(fs.readFileSync(path.join(atual, "manutencao.json"), "utf8"));
+  assert.equal(par.atualizacao.automacao, "preparo");
+  assert.ok(
+    JSON.parse(publicada.stdout).avisos.some((aviso) => aviso.codigo === "A_AGENDA_AUTOMACAO"),
+  );
 });

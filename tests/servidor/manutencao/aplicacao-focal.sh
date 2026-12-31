@@ -197,6 +197,47 @@ if (!nome || !/^[0-9a-f]{64}$/.test(sha)) {
   console.error("migração sintética sem identidade");
   process.exit(1);
 }
+execFileSync(
+  "psql",
+  [
+    url.toString(),
+    "-X",
+    "-w",
+    "-qAt",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    `CREATE TABLE IF NOT EXISTS public._prisma_migrations (
+      migration_name text PRIMARY KEY,
+      checksum text NOT NULL,
+      finished_at timestamptz,
+      rolled_back_at timestamptz
+    );
+    CREATE TABLE IF NOT EXISTS public.qa_migrador_execucoes (
+      id serial PRIMARY KEY,
+      nome text NOT NULL
+    );`,
+  ],
+  { stdio: "inherit" },
+);
+const existente = execFileSync(
+  "psql",
+  [
+    url.toString(),
+    "-X",
+    "-w",
+    "-qAt",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    `SELECT 1 FROM public._prisma_migrations WHERE migration_name = '${nome}';`,
+  ],
+  { encoding: "utf8" },
+).trim();
+if (existente === "1") {
+  console.log("Banco já está na última revisão.");
+  process.exit(0);
+}
 const sql = `INSERT INTO public.qa_migrador_execucoes (nome) VALUES ('${nome}');
 INSERT INTO public._prisma_migrations (migration_name, checksum, finished_at, rolled_back_at)
 VALUES ('${nome}', '${sha}', now(), NULL);`;
@@ -860,6 +901,42 @@ printf '%s' "$SAIDA_REINICIO" | jq -e '.ok == false and .motivo == "estado_incer
   falhar 'o reinício autônomo sem prova gravou um desfecho'
 [ "$(consulta_db 'SELECT count(*) FROM qa_migrador_execucoes')" = 0 ] ||
   falhar 'o reinício autônomo executou migrador sem migração nova'
+limpar_projeto
+
+printf '%s\n' '== Automático completo qualifica em banco descartável e aplica na invocação seguinte =='
+preparar_projeto automatico-completo "$CAND_MIG" "exemplo/frequenciapp:main-${CAND_MIG:0:12}" "$APP_ID_MIG" "origin/main" false 0 nenhum
+jq '.atualizacao.automacao = "completa"' "$DIR_ATUAL/manutencao.json" >"$DIR_ATUAL/manutencao.json.tmp"
+mv "$DIR_ATUAL/manutencao.json.tmp" "$DIR_ATUAL/manutencao.json"
+chmod 600 "$DIR_ATUAL/manutencao.json"
+SAIDA=$(PATH="$DIR_ATUAL/bin:$PATH" "$BIN" atualizar automatico \
+  --config "$DIR_ATUAL/manutencao.json" --json)
+printf '%s' "$SAIDA" | jq -e '.ok == true and .motivo == "aguardando_aplicacao"' >/dev/null ||
+  falhar "a primeira invocação completa não aguardou aplicação: $SAIDA"
+[ "$(docker_inspect_servico app '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$BASE" ] ||
+  falhar 'a qualificação automática aplicou a candidata na mesma invocação'
+jq -e '.motivo == "aguardando_aplicacao" and .automacao == "completa" and .planoHash != null and .configuracaoSha256 != null and .evidenciaSha256 != null' \
+  "$DIR_ATUAL/estado/atualizacao-retencao.json" >/dev/null ||
+  falhar 'a retenção aguardando_aplicacao não registrou os vínculos'
+SANEADA=${APP_ID_MIG//:/-}
+EVIDENCIA="$DIR_ATUAL/estado/qualificacoes/${BASE}-${SANEADA}.json"
+[ -f "$EVIDENCIA" ] || falhar 'a qualificação automática não gravou a evidência'
+[ "$(stat -c '%a' "$EVIDENCIA")" = 600 ] || falhar 'a evidência automática não é privada'
+jq -e '.estado == "aprovada" and .configuracaoSha256 != null' "$EVIDENCIA" >/dev/null ||
+  falhar 'a evidência automática não foi aprovada com vínculo de configuração'
+[ ! -e "$DIR_ATUAL/estado/transacao-atualizacao.json" ] ||
+  falhar 'a qualificação automática abriu transação de aplicação'
+SAIDA=$(PATH="$DIR_ATUAL/bin:$PATH" "$BIN" atualizar automatico \
+  --config "$DIR_ATUAL/manutencao.json" --json)
+printf '%s' "$SAIDA" | jq -e '.ok == true' >/dev/null ||
+  falhar "a segunda invocação completa não aplicou: $SAIDA"
+[ "$(docker_inspect_servico app '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$CAND_MIG" ] ||
+  falhar 'a segunda invocação não subiu a candidata'
+[ "$(consulta_db "SELECT count(*) FROM public._prisma_migrations WHERE migration_name = '20261217000000_focal';")" = 1 ] ||
+  falhar 'a migração da candidata não foi aplicada pelo fluxo automático'
+[ ! -e "$DIR_ATUAL/estado/atualizacao-retencao.json" ] ||
+  falhar 'a retenção não foi limpa após a aplicação automática'
+jq -e '.estado == "aplicada"' "$DIR_ATUAL/estado/estado-atualizacao.json" >/dev/null ||
+  falhar 'o desfecho automático não foi registrado como aplicado'
 limpar_projeto
 
 printf '%s\n' 'Ensaio focal de aplicação, rollback e interrupção concluído.'
