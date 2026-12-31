@@ -50,6 +50,12 @@ it.each([
     "Período: Qui, 30 out 2025, 30/10/2025, quinta-feira",
   ],
   [
+    "data curta de uma tela",
+    { modo: "dia", valor: "2026-10-30", max: "2026-11-02", rotulo: "30/10" },
+    "30/10",
+    "Período: 30/10, 30/10/2026, sexta-feira",
+  ],
+  [
     "mês corrente",
     { modo: "mes", valor: "2026-11", max: "2026-11" },
     "Novembro",

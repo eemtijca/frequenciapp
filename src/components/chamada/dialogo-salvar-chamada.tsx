@@ -81,6 +81,8 @@ export function DialogoSalvarChamada({
         <Box
           component="ul"
           aria-label="Alunos com falta"
+          // Quem usa o teclado precisa parar na lista para rolar a janela até o último nome.
+          tabIndex={0}
           sx={{
             m: 0,
             p: 0,

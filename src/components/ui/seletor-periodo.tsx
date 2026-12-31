@@ -172,7 +172,9 @@ export function SeletorPeriodo({
       ? [valor === corrente && "este mês"]
       : rotulo === undefined
         ? [dataCompleta, rotuloDiaSemana(valor)]
-        : [rotulo === dataCompleta && rotuloDiaSemana(valor)]),
+        : rotulo && dataCompleta.startsWith(rotulo)
+          ? [rotulo !== dataCompleta && dataCompleta, rotuloDiaSemana(valor)]
+          : []),
   ]
     .filter(Boolean)
     .join(", ");

@@ -263,6 +263,24 @@ for (const [largura, altura, tema, faltasFiltradas] of [
 const atualizarTela = (page: Page) =>
   page.getByRole("button", { name: "Atualizar tela", exact: true }).first().click();
 
+test("na revisão, o teclado para na lista de faltas e rola até o último nome", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  const chamada = await abrirChamada(page, TURMA);
+  const linhas = linhasDaChamada(chamada);
+  for (let indice = 0; indice < TOTAL; indice += 1) await botaoDaLinha(linhas.nth(indice)).click();
+  await barraDaChamada(page).getByRole("button", { name: "Salvar chamada", exact: true }).click();
+  const lista = page
+    .getByRole("alertdialog", { name: "Salvar a chamada?", exact: true })
+    .getByRole("list", { name: "Alunos com falta", exact: true });
+  const ultimo = lista.getByRole("listitem").last();
+  await expect(lista.getByRole("listitem")).toHaveCount(TOTAL);
+  await expect(ultimo).not.toBeInViewport();
+  await page.keyboard.press("Shift+Tab");
+  await expect(lista).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(ultimo).toBeInViewport();
+});
+
 test("o botão global atualiza a tela ativa e não descarta um rascunho", async ({ page }) => {
   await page.goto("/?visao=painel");
   await aguardarHidratacao(page);
