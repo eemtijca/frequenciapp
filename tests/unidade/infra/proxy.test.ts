@@ -36,3 +36,26 @@ describe("CSP do mapa de locais de prova", () => {
     expect(csp).not.toMatch(/nominatim/i);
   });
 });
+
+describe("identificador de requisição", () => {
+  it("aceita ID opaco recebido e devolve o mesmo cabeçalho", () => {
+    const id = "123e4567-e89b-48ab-9abc-123456789abc";
+    const resposta = proxy(
+      new NextRequest("http://localhost:3000/api/saude", { headers: { "x-request-id": id } }),
+    );
+    expect(resposta.headers.get("X-Request-ID")).toBe(id);
+  });
+
+  it("substitui cabeçalho forjado e ainda devolve na recusa por CSRF", () => {
+    const resposta = proxy(
+      new NextRequest("http://localhost:3000/api/frequencias", {
+        method: "POST",
+        headers: { "x-request-id": "valor-com aspas e espaço", "sec-fetch-site": "cross-site" },
+      }),
+    );
+    const id = resposta.headers.get("X-Request-ID");
+    expect(resposta.status).toBe(403);
+    expect(id).toMatch(/^[A-Za-z0-9][A-Za-z0-9_-]{15,63}$/);
+    expect(id).not.toBe("valor-com aspas e espaço");
+  });
+});

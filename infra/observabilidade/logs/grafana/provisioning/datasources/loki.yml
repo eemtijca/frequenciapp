@@ -1,0 +1,14 @@
+# Fonte Loki provisionada para o Grafana Explore.
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    type: loki
+    uid: frequenciapp-logs
+    access: proxy
+    url: http://loki:3100
+    isDefault: true
+    editable: false
+    jsonData:
+      maxLines: 1000
+      timeout: 30

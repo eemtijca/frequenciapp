@@ -5,11 +5,16 @@ on:
   pull_request:
     paths:
       - "compose.servidor*.yml"
+      - "compose.logs*.yml"
       - "compose.observabilidade.yml"
       - "compose.yml"
       - "Dockerfile"
       - ".dockerignore"
       - "docker/app/**"
+      - "src/infra/eventos*.ts"
+      - "src/infra/id-requisicao.ts"
+      - "src/infra/http.ts"
+      - "src/proxy.ts"
       - "src/infra/schema-postgres.mjs"
       - "infra/observabilidade/**"
       - "infra/servidor/**"
@@ -108,10 +113,15 @@ jobs:
       - name: Verificar configuração e migrações sintéticas
         run: node --test tests/servidor/ambiente-seguro.test.mjs tests/servidor/configuracao-segura.test.mjs tests/servidor/contexto-docker.test.mjs tests/servidor/migrar-incompleta.test.mjs
 
-      - name: Preparar imagens fixadas do ensaio Caddy
+      - name: Preparar imagens fixadas dos ensaios de servidor
         run: |
           docker pull caddy:2.11-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9
           docker pull node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
+          docker pull grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+          docker pull grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+          docker pull grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+          docker pull alpine/socat:1.8.1.3@sha256:71131702f671a88b3808a70b7330f9679cd9b9933adcafadc191508edfe55bba
+          docker pull nginx:1.31-alpine@sha256:713fc2ebfd92e8217db451477182ee91944b123d2b1ee9fd5a8c6e91ca6c3a11
 
       - name: Compilar a imagem de backup das planilhas sem publicar
         run: |
@@ -126,6 +136,9 @@ jobs:
 
       - name: Validar servidor
         run: bash infra/servidor/validar.sh
+
+      - name: Ensaio de logs correlacionados
+        run: node tests/servidor/logs-correlacionados.mjs
 
       - name: Validar chart Helm
         run: |

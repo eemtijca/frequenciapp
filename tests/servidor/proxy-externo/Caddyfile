@@ -1,9 +1,15 @@
 # Vhosts sintéticos do ensaio de proxy externo; o certificado e a CA vêm da fixture.
+import /fixture/log-api.caddy
+
 https://frequencia.exemplo.invalid {
 	tls /fixture/servidor.pem /fixture/servidor.key
+	import /fixture/rotas.caddy
+	import acesso_api_log
 	@metricas path /api/metricas
 	respond @metricas 404
-	reverse_proxy app:3000
+	reverse_proxy app:3000 {
+		header_down -X-Request-ID
+	}
 }
 
 https://painel.exemplo.invalid {

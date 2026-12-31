@@ -4,6 +4,13 @@ import { headers } from "next/headers";
 import { ambiente } from "@/infra/ambiente";
 import { identidadeAtual } from "@/application/sessao";
 import { ErroHttp, traduzirErro } from "@/infra/erros";
+import {
+  diagnosticarErro,
+  diagnosticoDeResposta,
+  emitirEventoDeAcesso,
+  type DiagnosticoDaFalha,
+} from "@/infra/eventos-api";
+import { normalizarIdRequisicao } from "@/infra/id-requisicao";
 import { observarRequisicao, requisicaoFinalizada, requisicaoIniciada } from "@/infra/metricas";
 import { metodoDeMetrica, rotaDeMetrica } from "@/infra/metricas-rota";
 import { temCapacidade, type Capacidade, type Identidade } from "@/domain/usuarios";
@@ -15,6 +22,7 @@ const ROTA_DE_METRICAS = "/api/metricas";
 interface ContextoDeRequisicao {
   method: string;
   route: string;
+  requestId: string;
 }
 
 export function json(dados: unknown, status = 200): Response {
@@ -39,22 +47,36 @@ export async function executarRota(manipulador: () => Promise<Response>): Promis
   const instrumentar = contexto.route !== ROTA_DE_METRICAS;
   const inicio = performance.now();
   let status = 500;
+  let falha: DiagnosticoDaFalha | undefined;
   if (instrumentar) comFalhaSilenciosa(requisicaoIniciada);
   try {
     const resposta = await manipulador();
     status = resposta.status;
+    falha = diagnosticoDeResposta(status);
     return resposta;
   } catch (erro) {
     const traduzido = traduzirErro(erro);
     status = traduzido.status;
+    falha = diagnosticarErro(erro, status);
     const extra = erro instanceof ErroHttp && erro.codigo ? { codigo: erro.codigo } : undefined;
     return erroApi(traduzido.mensagem, status, extra);
   } finally {
+    const duracaoSegundos = (performance.now() - inicio) / 1000;
     if (instrumentar) {
-      const duracaoSegundos = (performance.now() - inicio) / 1000;
       comFalhaSilenciosa(requisicaoFinalizada);
       comFalhaSilenciosa(() => observarRequisicao(contexto, status, duracaoSegundos));
     }
+    comFalhaSilenciosa(() =>
+      emitirEventoDeAcesso({
+        origem: "aplicacao",
+        requestId: contexto.requestId,
+        metodo: contexto.method,
+        rota: contexto.route,
+        status,
+        duracaoSegundos,
+        falha,
+      }),
+    );
   }
 }
 
@@ -70,9 +92,14 @@ async function contextoDaRequisicao(): Promise<ContextoDeRequisicao> {
     return {
       method: metodoDeMetrica(cabecalhos.get("x-frequenciapp-metodo")),
       route: rota ? rotaDeMetrica(rota) : ROTA_DESCONHECIDA,
+      requestId: normalizarIdRequisicao(cabecalhos.get("x-request-id")),
     };
   } catch {
-    return { method: metodoDeMetrica(undefined), route: ROTA_DESCONHECIDA };
+    return {
+      method: metodoDeMetrica(undefined),
+      route: ROTA_DESCONHECIDA,
+      requestId: normalizarIdRequisicao(undefined),
+    };
   }
 }
 

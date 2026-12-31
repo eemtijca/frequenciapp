@@ -1,0 +1,39 @@
+# Caddy interno do FrequenciApp com eventos de acesso correlacionados.
+{
+	admin off
+	persist_config off
+	grace_period 10s
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete code
+					delete state
+				}
+			}
+		}
+	}
+}
+
+import /etc/caddy/log-api.caddy
+
+{$DOMINIO} {
+	tls internal
+	encode zstd gzip
+
+	import /etc/caddy/rotas.caddy
+	import acesso_api_log
+
+	@metricas path /api/metricas
+	respond @metricas 404
+
+	reverse_proxy app:3000 {
+		header_down -X-Request-ID
+		health_uri /api/saude
+		health_interval 30s
+		health_timeout 5s
+	}
+
+	header -Server
+}
