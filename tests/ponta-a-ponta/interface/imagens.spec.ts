@@ -62,7 +62,7 @@ test.describe("Capturas do README", () => {
     await page.goto("/");
     await aguardarHidratacao(page);
     await trocarVisao(page, "Painel", "painel");
-    await escolherDataNoPeriodo(page, "Dia do painel", dia);
+    await escolherDataNoPeriodo(page, "Escolher outro dia", dia);
     const painel = page.getByRole("region", { name: "Painel de frequência", exact: true });
     await expect(painel.getByRole("group", { name: "Resumo do dia", exact: true })).toBeVisible();
     await expect(painel).toHaveAttribute("aria-busy", "false");

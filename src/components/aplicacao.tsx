@@ -738,6 +738,12 @@ export default function Aplicacao({
     escolherDestino({ visao: "chamada-parcial", alvoParcial: { dia } }, { focar: true });
   }
 
+  function abrirAlunos() {
+    escolherDestino(ehAdmin ? { visao: "gestao", cadastro: "alunos" } : { visao: "alunos" }, {
+      focar: true,
+    });
+  }
+
   useLayoutEffect(() => {
     if (!alvo) return;
     const painel = pagerRef.current?.querySelector<HTMLElement>(
@@ -811,12 +817,13 @@ export default function Aplicacao({
             turmas={turmas}
             alunos={alunos}
             frequencias={frequencias}
-            saidas={saidas}
             configuracoes={configuracoes}
             podeOperar={podeOperar}
             onRecarregar={recarregarMes}
             onRecarregarConfiguracoes={recarregarConfiguracoes}
+            onAbrirChamada={podeOperar ? abrirFrequencia : undefined}
             onAbrirPendencias={podeOperar ? abrirPendencias : undefined}
+            onAbrirAlunos={podeOperar ? abrirAlunos : undefined}
           />
         )}
         {alvoVisao === "chamada" && (

@@ -50,12 +50,16 @@ it.each([
     await seletor.tap();
     await page.getByRole("option", { name: modo, exact: true }).tap();
     await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
-    const inicial = page.getByRole("button", { name: /^Data inicial da consulta:/ });
-    const final = page.getByRole("button", { name: /^Data final da consulta:/ });
-    const controles = modo === "Período personalizado" ? [inicial, final] : [inicial];
+    const nomes = {
+      "Um dia": ["Data"],
+      "Uma semana de aula": ["Data da semana"],
+      "Período personalizado": ["De", "Até"],
+    }[modo];
+    const campoDe = (nome: string) => page.getByRole("button", { name: new RegExp(`^${nome}:`) });
     const campo = await seletor.boundingBox();
     if (!campo) throw new Error("Campo de consulta ausente");
-    for (const controle of controles) {
+    for (const nome of nomes) {
+      const controle = campoDe(nome);
       const medida = await controle.boundingBox();
       expect(medida?.width).toBeGreaterThanOrEqual(
         width < TOKENS_LAYOUT.breakpoints.sm ? campo.width - 1 : 180,
@@ -63,17 +67,18 @@ it.each([
       expect(medida?.height).toBeGreaterThanOrEqual(44);
       expect(medida?.height).toBeLessThanOrEqual(60);
       await controle.tap();
-      const painel = page.getByRole("dialog", { name: /Data (inicial|final) da consulta/ });
+      const painel = page.getByRole("dialog", { name: nome, exact: true });
       await verificar(painel.getByRole("button", { name: /^1 de novembro/ })).toBeFocused();
       await page.keyboard.press("Escape");
       await verificar(painel).not.toBeAttached();
       await verificar(controle).toBeFocused();
     }
-    await inicial.tap();
-    const painel = page.getByRole("dialog", { name: "Data inicial da consulta" });
+    const [primeiro = ""] = nomes;
+    await campoDe(primeiro).tap();
+    const painel = page.getByRole("dialog", { name: primeiro, exact: true });
     await painel.getByRole("button", { name: "Mês anterior" }).tap();
     await painel.getByRole("button", { name: /^31 de outubro/ }).tap();
-    await verificar(inicial).toHaveAccessibleName(/31\/10/);
+    await verificar(campoDe(primeiro)).toHaveAccessibleName(/31\/10/);
   } finally {
     await page.close();
   }
@@ -520,7 +525,7 @@ const registroSeduc = {
   observacao: null,
 };
 
-it("o Painel conta só registros elegíveis da Parcial e encaminha o dia do cartão", async () => {
+it("o Painel conta só registros elegíveis da Parcial e encaminha o dia escolhido", async () => {
   const page = await pagina();
   try {
     await page.route("**/api/**", (rota) => {
@@ -575,19 +580,20 @@ it("o Painel conta só registros elegíveis da Parcial e encaminha o dia do cart
       return rota.fulfill({ json: { frequencias: [], saidas: [] } });
     });
     await page.goto(`${servidor.url}?tela=painel-diario`);
-    const cartao = page.getByRole("region", { name: "Pendências na Seduc" });
-    const revisar = cartao.getByRole("button", { name: /Revisar pendências/ });
+    const cartao = page.getByRole("region", { name: "Pendências", exact: true });
+    const enviar = cartao.getByRole("button", { name: /para enviar à Seduc/ });
+    const semana = page.getByRole("group", { name: "Dia da semana" });
     const dias = page.getByRole("status", { name: "Dias encaminhados à Parcial" });
-    await verificar(cartao.getByText("3", { exact: true })).toBeVisible();
-    await revisar.tap();
+    await verificar(enviar).toHaveText("3 registros para enviar à SeducChamada Parcial");
+    await enviar.tap();
     await verificar(dias).toHaveText("2026-11-25");
-    await page.getByRole("button", { name: "Dia anterior" }).tap();
-    await verificar(cartao.getByText("1", { exact: true })).toBeVisible();
-    await revisar.tap();
+    await semana.getByRole("button", { name: /^terça, 24 de novembro/i }).tap();
+    await verificar(enviar).toHaveText("1 registro para enviar à SeducChamada Parcial de 24/11");
+    await enviar.tap();
     await verificar(dias).toHaveText("2026-11-25, 2026-11-24");
-    await page.getByRole("button", { name: "Dia seguinte" }).tap();
-    await verificar(cartao.getByText("3", { exact: true })).toBeVisible();
-    await revisar.tap();
+    await semana.getByRole("button", { name: /^quarta, 25 de novembro/i }).tap();
+    await verificar(enviar).toContainText("3 registros");
+    await enviar.tap();
     await verificar(dias).toHaveText("2026-11-25, 2026-11-24, 2026-11-25");
   } finally {
     await page.close();
@@ -619,10 +625,8 @@ it.each([false, true])(
           );
       await page.goto(`${servidor.url}?tela=painel-diario${somenteConsulta ? "&consulta" : ""}`);
       await resposta;
-      await verificar(
-        page.getByText("Nenhum aluno ausente registrado em 25/11/2026"),
-      ).toBeVisible();
-      await verificar(page.getByRole("region", { name: "Pendências na Seduc" })).toHaveCount(0);
+      await verificar(page.getByRole("region", { name: "Quarta-feira (hoje)" })).toBeVisible();
+      await verificar(page.getByRole("region", { name: "Pendências" })).toHaveCount(0);
       expect(consultas).toEqual(somenteConsulta ? [] : ["/api/frequencias-personalizadas"]);
     } finally {
       await page.close();
@@ -631,7 +635,7 @@ it.each([false, true])(
 );
 
 it.each(["2026-11", "2026-10"])(
-  "o Painel distingue carregamento, erro e vazio em %s",
+  "o Painel distingue carregamento e erro com o mês %s já lido",
   async (mes) => {
     const page = await pagina();
     let liberar = () => {};
@@ -641,32 +645,28 @@ it.each(["2026-11", "2026-10"])(
     try {
       await page.route("**/api/**", async (rota) => {
         const url = new URL(rota.request().url());
-        if (url.pathname === "/api/frequencias" && url.searchParams.get("dia") === "2026-11-25") {
+        if (url.pathname === "/api/frequencias" && url.searchParams.get("de") === "2026-11-23") {
           await leitura;
           return rota.fulfill({ status: 503, json: { error: "Leitura indisponível." } });
         }
         return rota.fulfill({ json: { registros: [], frequencias: [], saidas: [] } });
       });
       await page.goto(`${servidor.url}?tela=painel-diario&mes=${mes}`);
-      const graficos = page.getByRole("region", { name: "Gráficos do painel" });
-      await verificar(
-        graficos.getByText("Consultando alunos ausentes...", { exact: true }),
-      ).toBeVisible();
-      await verificar(graficos.getByText(/\b0 alunos ausentes|Nenhum aluno ausente/)).toHaveCount(
-        0,
-      );
+      const painel = page.getByRole("region", { name: "Painel de frequência" });
+      const hoje = painel.getByRole("region", { name: "Quarta-feira (hoje)" });
+      const carregando = painel.getByText("Carregando a semana...");
+      await verificar(painel).toHaveAttribute("aria-busy", "true");
+      // As chamadas do mês corrente, já lidas pelo aplicativo, respondem antes da semana.
+      const lido = mes === "2026-11";
+      await verificar(hoje).toHaveCount(lido ? 1 : 0);
+      await verificar(carregando).toHaveCount(lido ? 0 : 1);
       liberar();
-      await verificar(
-        graficos.getByText("Não foi possível consultar os alunos ausentes."),
-      ).toBeVisible();
-      await verificar(graficos.getByText(/\b0 alunos ausentes|Nenhum aluno ausente/)).toHaveCount(
-        0,
-      );
-      await verificar(graficos.getByText("Nenhuma chamada salva neste dia")).toHaveCount(0);
-      await page.getByRole("button", { name: "Dia anterior" }).tap();
-      await verificar(
-        graficos.getByText("Nenhum aluno ausente registrado em 24/11/2026"),
-      ).toBeVisible();
+      await verificar(painel.getByRole("alert")).toContainText("Leitura indisponível.");
+      await verificar(painel).toHaveAttribute("aria-busy", "false");
+      // A falha não vira "nenhuma chamada" nem deixa a tela carregando para sempre.
+      await verificar(hoje).toHaveCount(lido ? 1 : 0);
+      await verificar(carregando).toHaveCount(0);
+      await verificar(painel.getByText("Nenhuma chamada salva")).toHaveCount(lido ? 1 : 0);
     } finally {
       liberar();
       await page.close();

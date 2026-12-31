@@ -10,17 +10,19 @@ import Typography from "@mui/material/Typography";
 import type { Aluno, Frequencia, Serie, Turma } from "@/domain/frequencia";
 import { LIMITE_DIAS_PERIODO, rotuloData } from "@/domain/frequencia";
 import { ausencias, distribuicaoDoPeriodo, infrequencia } from "@/domain/relatorios";
+import { rotuloTaxa } from "@/domain/texto";
 import { ErroApi, pedir } from "@/lib/api-cliente";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
+import { Acordeao } from "@/components/ui/mui/acordeao";
 import { Alerta } from "@/components/ui/mui/alerta";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
-import { Cartao, CartaoCabecalho, CartaoConteudo, CartaoTitulo } from "@/components/ui/mui/cartao";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { GraficoRosca } from "@/components/graficos/graficos-sob-demanda";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { categoriasDaSerie } from "@/components/painel/categorias-do-painel";
+import { cor, sombraSoNoClaro } from "@/theme/sistema";
 
 interface Props {
   diaCorrente: string;
@@ -28,11 +30,6 @@ interface Props {
   turmas: Turma[];
   alunos: Aluno[];
 }
-
-const percentual = new Intl.NumberFormat("pt-BR", {
-  style: "percent",
-  maximumFractionDigits: 1,
-});
 
 export default function VistaPeriodo({ diaCorrente, series, turmas, alunos }: Props) {
   const [de, setDe] = useState(`${diaCorrente.slice(0, 7)}-01`);
@@ -109,202 +106,200 @@ export default function VistaPeriodo({ diaCorrente, series, turmas, alunos }: Pr
   });
 
   return (
-    <Cartao component="section" aria-label="Infrequência personalizada">
-      <CartaoCabecalho>
-        <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-          <CartaoTitulo>Infrequência por período</CartaoTitulo>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Compare as faltas das chamadas salvas no período e no recorte escolhidos.
-          </Typography>
-        </Stack>
-      </CartaoCabecalho>
-      <CartaoConteudo>
-        <Box
-          component="form"
-          onSubmit={(evento) => {
-            evento.preventDefault();
-            void gerar();
-          }}
-        >
-          <Grid container spacing={2}>
-            <Grid size={{ xs: 12, sm: 6 }}>
-              <Campo id="periodo-painel-de" rotulo="Data inicial">
-                <SeletorPeriodo
-                  id="periodo-painel-de"
-                  modo="dia"
-                  valor={de}
-                  max={diaCorrente}
-                  disabled={executando}
-                  rotuloAcessivel="Data inicial do gráfico"
-                  rotulo={rotuloData(de)}
-                  onValor={(valor) => {
-                    setDe(valor);
-                    invalidar();
-                  }}
-                />
-              </Campo>
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6 }}>
-              <Campo id="periodo-painel-ate" rotulo="Data final">
-                <SeletorPeriodo
-                  id="periodo-painel-ate"
-                  modo="dia"
-                  valor={ate}
-                  max={diaCorrente}
-                  disabled={executando}
-                  rotuloAcessivel="Data final do gráfico"
-                  rotulo={rotuloData(ate)}
-                  onValor={(valor) => {
-                    setAte(valor);
-                    invalidar();
-                  }}
-                />
-              </Campo>
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6 }}>
-              <Campo id="periodo-painel-serie" rotulo="Série">
-                <Selecionar
-                  id="periodo-painel-serie"
-                  valor={serieId}
-                  disabled={executando}
-                  onValor={(valor) => {
-                    setSerieId(valor);
-                    setTurmaId("todas");
-                    invalidar();
-                  }}
-                  opcoes={[
-                    { valor: "todas", rotulo: "Todas as séries" },
-                    ...series.map((item) => ({ valor: item.id, rotulo: item.nome })),
-                  ]}
-                />
-              </Campo>
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6 }}>
-              <Campo id="periodo-painel-turma" rotulo="Turma">
-                <Selecionar
-                  id="periodo-painel-turma"
-                  valor={turmaId}
-                  disabled={executando || serieId === "todas"}
-                  onValor={(valor) => {
-                    setTurmaId(valor);
-                    invalidar();
-                  }}
-                  opcoes={[
-                    { valor: "todas", rotulo: "Todas as turmas" },
-                    ...turmasDisponiveis.map((item) => ({ valor: item.id, rotulo: item.rotulo })),
-                  ]}
-                />
-              </Campo>
-            </Grid>
-          </Grid>
-          <Box sx={{ mt: 2 }}>
-            <Botao type="submit" variante="principal" carregando={executando}>
-              Gerar gráfico
-            </Botao>
-          </Box>
-        </Box>
-        {erro ? (
-          <Alerta severity="error" role="alert">
-            {erro}
-          </Alerta>
-        ) : null}
-        {executando ? (
-          <TextoDeCarregamento anunciar>Carregando chamadas do período...</TextoDeCarregamento>
-        ) : null}
-        {resultado !== null ? (
+    <Box
+      component="section"
+      aria-label="Infrequência personalizada"
+      sx={{ "& > .MuiAccordion-root": { bgcolor: cor.fundoCartao, ...sombraSoNoClaro } }}
+    >
+      <Acordeao titulo="Infrequência por período" nivelTitulo="h2">
+        <Stack spacing={2}>
           <Box
-            aria-live="polite"
-            sx={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 2,
-              borderTop: 1,
-              borderColor: "divider",
-              pt: 2,
+            component="form"
+            onSubmit={(evento) => {
+              evento.preventDefault();
+              void gerar();
             }}
           >
-            <Typography
-              variant="body2"
-              sx={{ fontWeight: 500, fontVariantNumeric: "tabular-nums" }}
-            >
-              De {rotuloData(de)} a {rotuloData(ate)}
-            </Typography>
-            <Box role="group" aria-label="Resumo do período">
-              <Grid container spacing={2}>
-                {[
-                  ["Faltas (F + FJ)", String(ausencias(resumo))],
-                  ["Registros de aluno por dia", String(resumo.registrados)],
-                  ["Presenças parciais", String(resumo.parciais)],
-                  [
-                    "Infrequência",
-                    resumo.registrados > 0 ? percentual.format(infrequencia(resumo)) : "Sem dados",
-                  ],
-                ].map(([rotulo, valor]) => (
-                  <Grid key={rotulo} size={{ xs: 6, sm: 3 }}>
-                    <Box
-                      sx={{
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        gap: 0.5,
-                        p: 1.5,
-                        textAlign: "center",
-                        border: 1,
-                        borderColor: "divider",
-                        borderRadius: 1,
-                        backgroundColor: "action.hover",
-                      }}
-                    >
-                      <Typography
-                        component="strong"
-                        variant="h6"
-                        sx={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}
-                      >
-                        {valor}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                        {rotulo}
-                      </Typography>
-                    </Box>
-                  </Grid>
-                ))}
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <Campo id="periodo-painel-de" rotulo="Data inicial">
+                  <SeletorPeriodo
+                    id="periodo-painel-de"
+                    modo="dia"
+                    valor={de}
+                    max={diaCorrente}
+                    disabled={executando}
+                    rotuloAcessivel="Data inicial do gráfico"
+                    rotulo={rotuloData(de)}
+                    onValor={(valor) => {
+                      setDe(valor);
+                      invalidar();
+                    }}
+                  />
+                </Campo>
               </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <Campo id="periodo-painel-ate" rotulo="Data final">
+                  <SeletorPeriodo
+                    id="periodo-painel-ate"
+                    modo="dia"
+                    valor={ate}
+                    max={diaCorrente}
+                    disabled={executando}
+                    rotuloAcessivel="Data final do gráfico"
+                    rotulo={rotuloData(ate)}
+                    onValor={(valor) => {
+                      setAte(valor);
+                      invalidar();
+                    }}
+                  />
+                </Campo>
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <Campo id="periodo-painel-serie" rotulo="Série">
+                  <Selecionar
+                    id="periodo-painel-serie"
+                    valor={serieId}
+                    disabled={executando}
+                    onValor={(valor) => {
+                      setSerieId(valor);
+                      setTurmaId("todas");
+                      invalidar();
+                    }}
+                    opcoes={[
+                      { valor: "todas", rotulo: "Todas as séries" },
+                      ...series.map((item) => ({ valor: item.id, rotulo: item.nome })),
+                    ]}
+                  />
+                </Campo>
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <Campo id="periodo-painel-turma" rotulo="Turma">
+                  <Selecionar
+                    id="periodo-painel-turma"
+                    valor={turmaId}
+                    disabled={executando || serieId === "todas"}
+                    onValor={(valor) => {
+                      setTurmaId(valor);
+                      invalidar();
+                    }}
+                    opcoes={[
+                      { valor: "todas", rotulo: "Todas as turmas" },
+                      ...turmasDisponiveis.map((item) => ({ valor: item.id, rotulo: item.rotulo })),
+                    ]}
+                  />
+                </Campo>
+              </Grid>
+            </Grid>
+            <Box sx={{ mt: 2 }}>
+              <Botao type="submit" variante="principal" carregando={executando}>
+                Gerar gráfico
+              </Botao>
             </Box>
-            <GraficoRosca
-              titulo={
-                serie
-                  ? `Faltas do período por turma da ${serie.nome}`
-                  : "Faltas do período por série"
-              }
-              rotuloCategoria={serie ? "Turma" : "Série"}
-              categorias={
-                serie
-                  ? categoriasDaSerie(serie.serieId, turmas, alunos)
-                  : series.map((item) => item.id)
-              }
-              fatias={selecionados.map((item) => ({
-                categoriaId: "turmaId" in item ? item.turmaId : item.serieId,
-                nome: "rotulo" in item ? item.rotulo : item.nome,
-                valor: ausencias(item),
-                detalhe:
-                  item.registrados > 0
-                    ? `${percentual.format(infrequencia(item))} de infrequência`
-                    : "Sem dados de infrequência",
-              }))}
-              vazio={
-                resumo.registrados === 0
-                  ? "Nenhuma chamada salva neste período e recorte"
-                  : "Nenhuma falta registrada neste período e recorte"
-              }
-            />
-            <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              A taxa considera F + FJ sobre os registros de aluno por dia com chamada salva. Dias
-              sem chamada ficam fora do cálculo. A rosca mostra a distribuição das faltas por{" "}
-              {serie ? "turma atual" : "série atual"}.
-            </Typography>
           </Box>
-        ) : null}
-      </CartaoConteudo>
-    </Cartao>
+          {erro ? (
+            <Alerta severity="error" role="alert">
+              {erro}
+            </Alerta>
+          ) : null}
+          {executando ? (
+            <TextoDeCarregamento anunciar>Carregando chamadas do período...</TextoDeCarregamento>
+          ) : null}
+          {resultado !== null ? (
+            <Box
+              aria-live="polite"
+              sx={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
+                borderTop: 1,
+                borderColor: "divider",
+                pt: 2,
+              }}
+            >
+              <Typography
+                variant="body2"
+                sx={{ fontWeight: 500, fontVariantNumeric: "tabular-nums" }}
+              >
+                De {rotuloData(de)} a {rotuloData(ate)}
+              </Typography>
+              <Box role="group" aria-label="Resumo do período">
+                <Grid container spacing={2}>
+                  {[
+                    ["Faltas (F + FJ)", String(ausencias(resumo))],
+                    ["Registros de aluno por dia", String(resumo.registrados)],
+                    ["Presenças parciais", String(resumo.parciais)],
+                    [
+                      "Infrequência",
+                      resumo.registrados > 0 ? rotuloTaxa(infrequencia(resumo)) : "Sem dados",
+                    ],
+                  ].map(([rotulo, valor]) => (
+                    <Grid key={rotulo} size={{ xs: 6, sm: 3 }}>
+                      <Box
+                        sx={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          gap: 0.5,
+                          p: 1.5,
+                          textAlign: "center",
+                          border: 1,
+                          borderColor: "divider",
+                          borderRadius: 1,
+                          backgroundColor: "action.hover",
+                        }}
+                      >
+                        <Typography
+                          component="strong"
+                          variant="h6"
+                          sx={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}
+                        >
+                          {valor}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                          {rotulo}
+                        </Typography>
+                      </Box>
+                    </Grid>
+                  ))}
+                </Grid>
+              </Box>
+              <GraficoRosca
+                titulo={
+                  serie
+                    ? `Faltas do período por turma da ${serie.nome}`
+                    : "Faltas do período por série"
+                }
+                rotuloCategoria={serie ? "Turma" : "Série"}
+                categorias={
+                  serie
+                    ? categoriasDaSerie(serie.serieId, turmas, alunos)
+                    : series.map((item) => item.id)
+                }
+                fatias={selecionados.map((item) => ({
+                  categoriaId: "turmaId" in item ? item.turmaId : item.serieId,
+                  nome: "rotulo" in item ? item.rotulo : item.nome,
+                  valor: ausencias(item),
+                  detalhe:
+                    item.registrados > 0
+                      ? `${rotuloTaxa(infrequencia(item))} de infrequência`
+                      : "Sem dados de infrequência",
+                }))}
+                vazio={
+                  resumo.registrados === 0
+                    ? "Nenhuma chamada salva neste período e recorte"
+                    : "Nenhuma falta registrada neste período e recorte"
+                }
+              />
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                A taxa considera F + FJ sobre os registros de aluno por dia com chamada salva. Dias
+                sem chamada ficam fora do cálculo. A rosca mostra a distribuição das faltas por{" "}
+                {serie ? "turma atual" : "série atual"}.
+              </Typography>
+            </Box>
+          ) : null}
+        </Stack>
+      </Acordeao>
+    </Box>
   );
 }

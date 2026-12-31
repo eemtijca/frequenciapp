@@ -1,32 +1,44 @@
-// Painel: rolagem lateral entre escola, séries, período personalizado e desistentes.
-// Confere os recortes, teclado, gesto no celular e preservação do formulário.
-import { expect, test, type Page } from "@playwright/test";
-import { type Aluno, type Frequencia } from "@/domain/frequencia";
+// Painel: situação das turmas por dia e na semana, desistentes e infrequência por período.
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  diaDaSemanaIso,
+  diaSeguinte,
+  rotuloDiaPorExtenso,
+  semanaDeChamada,
+  type Aluno,
+  type Frequencia,
+} from "@/domain/frequencia";
 import { datasDoPainel } from "./datas-painel";
 import { comBanco } from "../helpers/banco";
-import { diaDeChamada } from "../helpers/dia";
 import { definirOrigem, lerOrigem, type ConfiguracaoOrigem } from "../helpers/configuracoes";
+import { diaCorrente } from "../helpers/dia";
 import {
+  abrirInfrequenciaPorPeriodo,
   aguardarHidratacao,
   escolherDataNoPeriodo,
-  rolarAteGrafico,
   trocarVisao,
 } from "../helpers/pagina";
 
+const HOJE = diaCorrente();
+// No fim de semana, sem aula na massa, o dia de referência é a sexta-feira.
+const DIA = diaSeguinte(HOJE, Math.min(0, 5 - diaDaSemanaIso(HOJE)));
+const FERIADO = "E2E Painel Dia sem aula";
+
 async function limparMassa(): Promise<void> {
   await comBanco(async (cliente) => {
-    await cliente.query(
-      "delete from frequencias where turma_id in (select id from turmas where serie_id in (select id from series where nome like 'E2E Painel %'))",
-    );
+    const turmas =
+      "select id from turmas where serie_id in (select id from series where nome like 'E2E Painel %')";
+    await cliente.query("delete from feriados where nome = $1", [FERIADO]);
+    await cliente.query(`delete from frequencias where turma_id in (${turmas})`);
     await cliente.query("delete from alunos where nome like 'E2E Painel %'");
-    await cliente.query(
-      "delete from turmas where serie_id in (select id from series where nome like 'E2E Painel %')",
-    );
+    await cliente.query(`delete from turmas where id in (${turmas})`);
     await cliente.query("delete from series where nome like 'E2E Painel %'");
   });
 }
 
 let origemOriginal: ConfiguracaoOrigem | null = null;
+
+test.use({ serviceWorkers: "block" });
 
 test.beforeAll(async () => {
   await limparMassa();
@@ -39,22 +51,26 @@ test.beforeAll(async () => {
         "insert into series (nome, ordem) values ($1, $2) returning id",
         [nome, 90 + indice],
       );
-      const turma = await cliente.query<{ id: string }>(
-        "insert into turmas (serie_id, nome) values ($1, 'A') returning id",
-        [serie.rows[0]?.id],
-      );
+      const turmas: (string | undefined)[] = [];
+      for (const letra of ["A", "B"]) {
+        const turma = await cliente.query<{ id: string }>(
+          "insert into turmas (serie_id, nome) values ($1, $2) returning id",
+          [serie.rows[0]?.id, letra],
+        );
+        turmas.push(turma.rows[0]?.id);
+        await cliente.query(
+          "insert into horarios (turma_id, ordem, inicio, fim, dias_semana, ativo) values ($1, 1, '07:00', '07:50', '{1,2,3,4,5}', true)",
+          [turma.rows[0]?.id],
+        );
+      }
       await cliente.query(
         "insert into alunos (nome, turma_id, turma_original_id, ordem, ativo, desistente_em) values ($1, $2, $2, 1, true, $3)",
-        [`E2E Painel Aluno ${indice + 1}`, turma.rows[0]?.id, indice === 0 ? "2020-01-01" : null],
+        [`E2E Painel Aluno ${indice + 1}`, turmas[0], indice === 0 ? "2020-01-01" : null],
       );
       // Aluno remanejado nas duas séries: chama na turma B e é da turma A de origem.
-      const turmaB = await cliente.query<{ id: string }>(
-        "insert into turmas (serie_id, nome) values ($1, 'B') returning id",
-        [serie.rows[0]?.id],
-      );
       await cliente.query(
         "insert into alunos (nome, turma_id, turma_original_id, ordem, ativo) values ($1, $2, $3, 1, true)",
-        [`E2E Painel Remanejado ${indice + 1}`, turmaB.rows[0]?.id, turma.rows[0]?.id],
+        [`E2E Painel Remanejado ${indice + 1}`, turmas[1], turmas[0]],
       );
       if (indice === 0 && serie.rows[0]) serieUm.push(serie.rows[0].id);
     }
@@ -72,695 +88,328 @@ test.afterAll(async () => {
   await limparMassa();
 });
 
-test("cada cartão do Painel mostra o gráfico e a cobertura do próprio escopo", async ({ page }) => {
+async function abrirPainel(page: Page): Promise<Locator> {
   await page.goto("/");
   await aguardarHidratacao(page);
   await trocarVisao(page, "Painel", "painel");
-  await expect(page.getByRole("group", { name: "Filtro por série" })).toHaveCount(0);
-  // Só o chip da Cobertura do dia: o mesmo nome também está em seletores da página.
-  const cobertura = page.getByRole("group", { name: "Cobertura do dia" });
-  const pendente = (turma: string) => cobertura.getByRole("listitem").filter({ hasText: turma });
+  return page.getByRole("region", { name: "Painel de frequência", exact: true });
+}
 
-  await expect(page.getByRole("article", { name: /: Toda a escola$/ })).toBeVisible();
-  await expect(
-    page.getByRole("combobox", { name: "Gráfico em exibição", exact: true }),
-  ).toContainText("Toda a escola");
-  await expect(page.getByRole("heading", { name: "Desistentes até este dia" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: /^E2E Painel (Um|Dois)$/ })).toHaveCount(0);
-  await cobertura.getByRole("button", { name: /turmas? pendentes?/ }).click();
-  await expect(pendente("E2E Painel Dois A")).toBeVisible();
+const botaoDoDia = (painel: Locator, dia: string) =>
+  painel
+    .getByRole("group", { name: "Dia da semana", exact: true })
+    .getByRole("button", { name: rotuloDiaPorExtenso(dia) });
 
-  await rolarAteGrafico(page, "E2E Painel Um");
-  await expect(page.getByRole("article", { name: /: E2E Painel Um$/ })).toBeVisible();
-  // Série com aluno remanejado: o gráfico pela turma original vem logo abaixo.
-  await expect(
-    page.getByRole("heading", { name: "E2E Painel Um por turma original" }),
-  ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Toda a escola" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "E2E Painel Dois" })).toHaveCount(0);
-  await expect(pendente("E2E Painel Dois A")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Desistentes até este dia" })).toHaveCount(0);
+const verPor = (painel: Locator, modo: "Dia" | "Semana") =>
+  painel
+    .getByRole("group", { name: "Ver por dia ou por semana", exact: true })
+    .getByRole("button", { name: modo, exact: true })
+    .click();
 
-  // Série sem remanejamento: um gráfico só.
-  await rolarAteGrafico(page, "E2E Painel Dois");
-  await expect(page.getByRole("article", { name: /: E2E Painel Dois$/ })).toBeVisible();
-  await expect(page.getByRole("article").getByText("por turma original")).toHaveCount(0);
-
-  await rolarAteGrafico(page, "Desistentes");
-  await expect(page.getByRole("heading", { name: "Desistentes até este dia" })).toBeVisible();
-  await expect(page.getByRole("img", { name: "Desistentes por série" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Toda a escola" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Cobertura do dia" })).toBeVisible();
-});
-
-test("cobertura distingue chamadas pendentes, parciais, completas e série vazia", async ({
-  page,
-  isMobile,
-}, testInfo) => {
-  const hoje = diaDeChamada();
-  async function abrirSerie() {
-    await page.goto("/");
-    await aguardarHidratacao(page);
-    await trocarVisao(page, "Painel", "painel");
-    await rolarAteGrafico(page, "E2E Painel Dois");
-  }
-  async function salvarChamada(turma: string) {
-    await comBanco(async (cliente) => {
-      const chamada = await cliente.query<{ id: string; turma_id: string }>(
-        "insert into frequencias (turma_id,dia,atualizado_em) select t.id,$1,now() from turmas t join series s on s.id=t.serie_id where s.nome='E2E Painel Dois' and t.nome=$2 returning id,turma_id",
-        [hoje, turma],
-      );
-      await cliente.query(
-        "insert into alunos_chamada (frequencia_id,aluno_id) select $1,id from alunos where turma_id=$2",
-        [chamada.rows[0]?.id, chamada.rows[0]?.turma_id],
-      );
-    });
-  }
-  const cartao = page.getByRole("group", { name: "Cobertura do dia" });
-  const progresso = cartao.getByRole("progressbar", { name: "Alunos com chamada salva" });
-  try {
-    // Turmas com tamanhos diferentes: a barra avança conforme os alunos da A.
-    await comBanco(async (cliente) => {
-      await cliente.query(
-        "insert into alunos (nome,turma_id,turma_original_id,ordem,ativo) select 'E2E Painel Cobertura Extra',t.id,t.id,2,true from turmas t join series s on s.id=t.serie_id where s.nome='E2E Painel Dois' and t.nome='A'",
-      );
-    });
-    await page.setViewportSize({ width: 320, height: 780 });
-    await abrirSerie();
-    await expect(progresso).toHaveAttribute("aria-valuenow", "0");
-    await expect(progresso).toHaveAttribute("aria-valuetext", "0 de 3 alunos com chamada salva");
-    await expect(
-      cartao.getByText("0 de 3 alunos com chamada salva", { exact: true }),
-    ).toBeVisible();
-    await expect(progresso).toHaveAccessibleDescription(
-      "E2E Painel Dois A: pendente; E2E Painel Dois B: pendente",
-    );
-    const pendentes = cartao.getByRole("button", { name: /turmas? pendentes?/ });
-    await expect(pendentes).toContainText("2 turmas pendentes");
-    await expect(cartao.getByRole("listitem").first()).toBeHidden();
-    if (isMobile) await pendentes.click();
-    else {
-      await pendentes.focus();
-      await pendentes.press("Enter");
-    }
-    await expect(cartao.getByRole("listitem")).toHaveText([
-      "E2E Painel Dois A",
-      "E2E Painel Dois B",
-    ]);
-    await expect(cartao.getByRole("listitem").first()).toBeVisible();
-    await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-      .toBe(true);
-
-    await salvarChamada("A");
-    await abrirSerie();
-    await expect(progresso).toHaveAttribute("aria-valuenow", "66");
-    await expect(progresso).toHaveAttribute("aria-valuetext", "2 de 3 alunos com chamada salva");
-    await expect(
-      cartao.getByText("2 de 3 alunos com chamada salva", { exact: true }),
-    ).toBeVisible();
-    const percentual = await cartao.getByText("66%", { exact: true }).boundingBox();
-    const barra = await progresso.boundingBox();
-    expect(
-      percentual && barra && barra.y - percentual.y - percentual.height,
-    ).toBeGreaterThanOrEqual(6);
-    await expect(progresso).toHaveAccessibleDescription(
-      "E2E Painel Dois A: concluída; E2E Painel Dois B: pendente",
-    );
-    await expect(progresso.locator("svg")).toHaveCount(0);
-    await testInfo.attach("Cobertura por turma parcialmente concluída", {
-      body: await cartao.screenshot(),
-      contentType: "image/png",
-    });
-    await expect(cartao.getByRole("button", { name: "1 turma pendente" })).toBeVisible();
-    await cartao.getByRole("button", { name: "1 turma pendente" }).click();
-    await expect(cartao.getByRole("listitem")).toHaveText("E2E Painel Dois B");
-
-    await salvarChamada("B");
-    await abrirSerie();
-    await expect(progresso).toHaveAttribute("aria-valuenow", "100");
-    await expect(cartao.getByText("Concluída", { exact: true })).toBeVisible();
-    await expect(cartao.getByRole("button", { name: /turmas? pendentes?/ })).toHaveCount(0);
-    await testInfo.attach("Cobertura concluída", {
-      body: await cartao.screenshot(),
-      contentType: "image/png",
-    });
-
-    await rolarAteGrafico(page, "E2E Painel Vazio");
-    const vazio = cartao;
-    await expect(vazio.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
-    await expect(vazio.getByRole("progressbar")).toHaveAttribute(
-      "aria-valuetext",
-      "Nenhum aluno ativo cadastrado",
-    );
-    await expect(vazio.getByText("Sem alunos", { exact: true })).toBeVisible();
-    await expect(vazio.getByText("Concluída", { exact: true })).toHaveCount(0);
-  } finally {
-    await comBanco(async (cliente) => {
-      await cliente.query(
-        "delete from frequencias where turma_id in (select t.id from turmas t join series s on s.id=t.serie_id where s.nome='E2E Painel Dois')",
-      );
-      await cliente.query("delete from alunos where nome='E2E Painel Cobertura Extra'");
-    });
-  }
-});
-
-test("a faixa aceita teclado e mantém o cartão ao mudar a largura", async ({ page }) => {
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  await trocarVisao(page, "Painel", "painel");
-  const faixa = page.getByRole("group", { name: "Cartões de gráficos" });
-  await faixa.focus();
-  await faixa.press("End");
-  await expect(page.getByRole("heading", { name: "Desistentes até este dia" })).toBeVisible();
-  await faixa.press("ArrowLeft");
-  await expect(page.getByRole("region", { name: "Infrequência personalizada" })).toBeVisible();
-  await page.setViewportSize({ width: 360, height: 780 });
-  const cartao = page.getByRole("article", { name: /: Personalizado$/ });
-  await expect(cartao).toBeVisible();
-  await expect
-    .poll(() =>
-      cartao.evaluate((elemento) => {
-        const pai = elemento.parentElement;
-        return pai
-          ? Math.abs(elemento.getBoundingClientRect().left - pai.getBoundingClientRect().left)
-          : Infinity;
-      }),
-    )
-    .toBeLessThan(1);
-  const seletor = page.getByRole("combobox", { name: "Série", exact: true });
-  await seletor.focus();
-  await seletor.press("ArrowLeft");
-  await expect(cartao).toBeVisible();
-  await expect(seletor).toBeFocused();
-  await trocarVisao(page, "Chamada", "chamada");
-  await trocarVisao(page, "Painel", "painel");
-  await expect(cartao).toBeVisible();
-  await faixa.focus();
-  await faixa.press("Home");
-  await expect(page.getByRole("article", { name: /: Toda a escola$/ })).toBeVisible();
-  await faixa.press("ArrowRight");
-  await expect(page.getByRole("article", { name: /: Toda a escola$/ })).toHaveCount(0);
-});
-
-test("no computador, setas e seletor alternam os gráficos e respeitam os limites", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "Controles visíveis na largura de computador.");
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  await trocarVisao(page, "Painel", "painel");
-  const controles = page.getByRole("group", { name: "Navegação dos gráficos" });
-  const anterior = controles.getByRole("button", { name: "Gráfico anterior" });
-  const proximo = controles.getByRole("button", { name: "Próximo gráfico" });
-  const seletor = controles.getByRole("combobox", { name: "Gráfico em exibição" });
-  await expect(controles).toBeVisible();
-  await expect(anterior).toBeDisabled();
-  await expect(seletor).toContainText("Toda a escola");
-  await proximo.click();
-  await expect(page.getByRole("article", { name: /: Toda a escola$/ })).toHaveCount(0);
-  await expect(anterior).toBeEnabled();
-  await anterior.click();
-  await expect(page.getByRole("article", { name: /: Toda a escola$/ })).toBeInViewport();
-  await expect(anterior).toBeDisabled();
-  await seletor.click();
-  await page.getByRole("option", { name: "Desistentes", exact: true }).click();
-  await expect(page.getByRole("article", { name: /: Desistentes$/ })).toBeInViewport();
-  await expect(proximo).toBeDisabled();
-  await expect(seletor).toBeFocused();
-  await anterior.click();
-  await expect(page.getByRole("article", { name: /: Personalizado$/ })).toBeInViewport();
-  await expect(seletor).toContainText("Personalizado");
-  await page.getByRole("group", { name: "Cartões de gráficos" }).press("Home");
-  await expect(seletor).toContainText("Toda a escola");
-  await expect(anterior).toBeDisabled();
-});
-
-test("no celular, o cartão ocupa a largura sem alargar a página e ajusta a altura", async ({
-  page,
-  browserName,
-}) => {
-  await page.setViewportSize({ width: 360, height: 780 });
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  await trocarVisao(page, "Painel", "painel");
-  // O seletor troca o cartão em exibição; a página não depende de rolagem lateral.
-  await rolarAteGrafico(page, "Personalizado");
-  await rolarAteGrafico(page, "Desistentes");
+async function conferirLargura(page: Page): Promise<void> {
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
-  // Elementos posicionados dentro dos cartões não podem escapar do recorte da faixa e alargar o painel.
-  await expect
-    .poll(() =>
-      page
-        .getByRole("group", { name: "Painel", exact: true })
-        .evaluate((elemento) => elemento.scrollWidth <= elemento.clientWidth + 1),
-    )
-    .toBe(true);
-  await expect
-    .poll(() =>
-      page.getByRole("group", { name: "Cartões de gráficos" }).evaluate((elemento) => {
-        const cartao = elemento.querySelector('[data-cartao][data-ativo="true"]');
-        return cartao ? elemento.clientHeight - cartao.getBoundingClientRect().height : Infinity;
-      }),
-    )
-    .toBeLessThan(12);
-  // O Playwright não oferece roda do mouse no WebKit móvel.
-  if (browserName === "chromium") {
-    // O resumo compacto cabe em telas altas; uma janela menor garante conteúdo para rolar.
-    await page.setViewportSize({ width: 360, height: 480 });
-    const faixa = page.getByRole("group", { name: "Cartões de gráficos" });
-    const pagina = page.getByRole("group", { name: "Painel", exact: true });
-    await expect
-      .poll(() => pagina.evaluate((elemento) => elemento.scrollHeight - elemento.clientHeight))
-      .toBeGreaterThan(0);
-    await pagina.evaluate((elemento) => elemento.scrollTo({ top: 0 }));
-    await faixa.hover();
-    await page.mouse.wheel(0, 200);
-    await expect.poll(() => pagina.evaluate((elemento) => elemento.scrollTop)).toBeGreaterThan(0);
-    await expect.poll(() => faixa.evaluate((elemento) => elemento.scrollTop)).toBe(0);
-  }
-});
+}
 
-test("no celular, as setas acima dos cartões percorrem os gráficos e respeitam os extremos", async ({
+async function alunosDaMassa(page: Page): Promise<Map<string, Aluno>> {
+  const { alunos } = (await (await page.request.get("/api/alunos")).json()) as { alunos: Aluno[] };
+  return new Map(alunos.map((aluno) => [aluno.nome.replace("E2E Painel ", ""), aluno]));
+}
+
+function chamada(aluno: Aluno | undefined, dia: string, falta?: "F" | "FJ"): Frequencia {
+  if (!aluno) throw new Error("Massa sintética do Painel não encontrada.");
+  return {
+    dia,
+    turmaId: aluno.turmaId,
+    alunos: [aluno.id],
+    faltas: falta
+      ? [
+          {
+            alunoId: aluno.id,
+            horarios: ["aula-sintetica"],
+            ...(falta === "FJ" && { justificativa: "D" }),
+          },
+        ]
+      : [],
+    revisao: 1,
+    atualizadoEm: `${dia}T12:00:00Z`,
+    atualizadoPorNome: null,
+  };
+}
+
+test("mostra a situação de cada turma no dia e na semana e leva à chamada dela", async ({
   page,
-  isMobile,
 }) => {
-  test.skip(!isMobile, "As setas aparecem só abaixo da largura de computador.");
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  await trocarVisao(page, "Painel", "painel");
-  const painelAtivo = page.locator('[data-pager="principal"] > section:not([hidden])');
-  const anterior = painelAtivo.getByRole("button", { name: "Gráfico anterior", exact: true });
-  const proximo = painelAtivo.getByRole("button", { name: "Próximo gráfico", exact: true });
-  const faixa = painelAtivo.getByRole("group", { name: "Cartões de gráficos" });
-  // A faixa anuncia o total; os cartões ainda não visitados não montam no DOM.
-  const primeiro = faixa.getByRole("article", { name: /^1 de \d+: Toda a escola$/ });
-  await expect(primeiro).toBeVisible();
-  const total = Number(/^1 de (\d+):/.exec((await primeiro.getAttribute("aria-label")) ?? "")?.[1]);
-  expect(total).toBeGreaterThan(1);
-  await expect(anterior).toBeDisabled();
-  // Ficam acima dos cartões e dentro da tela, sem cobrir os textos.
-  const [caixaAnterior, caixaProximo, caixaFaixa] = await Promise.all([
-    anterior.boundingBox(),
-    proximo.boundingBox(),
-    faixa.boundingBox(),
-  ]);
-  const largura = page.viewportSize()?.width ?? 0;
-  expect((caixaAnterior?.y ?? Infinity) + (caixaAnterior?.height ?? Infinity)).toBeLessThanOrEqual(
-    (caixaFaixa?.y ?? 0) + 1,
-  );
-  expect((caixaProximo?.y ?? Infinity) + (caixaProximo?.height ?? Infinity)).toBeLessThanOrEqual(
-    (caixaFaixa?.y ?? 0) + 1,
-  );
-  expect((caixaProximo?.x ?? -1) + (caixaProximo?.width ?? Infinity)).toBeLessThanOrEqual(largura);
-  // A faixa pode começar abaixo da dobra; o teste verifica a navegação horizontal,
-  // não a posição vertical da página.
-  await faixa.scrollIntoViewIfNeeded();
-  for (let posicao = 2; posicao <= total; posicao += 1) {
-    await proximo.click();
-    await expect(
-      painelAtivo.getByRole("article", { name: new RegExp(`^${posicao} de ${total}: `) }),
-    ).toBeInViewport();
+  const painel = await abrirPainel(page);
+  await botaoDoDia(painel, DIA).click();
+  const linha = (turma: string) =>
+    painel.getByRole("button", { name: new RegExp(`^Abrir a chamada de E2E Painel ${turma}, `) });
+  for (const turma of ["Um B", "Dois A", "Dois B"]) {
+    await expect(linha(turma)).toHaveAccessibleName(/, sem chamada/);
   }
-  await expect(proximo).toBeDisabled();
-  for (let posicao = total - 1; posicao >= 1; posicao -= 1) {
-    await anterior.click();
-    await expect(
-      painelAtivo.getByRole("article", { name: new RegExp(`^${posicao} de ${total}: `) }),
-    ).toBeInViewport();
+  // Turma só com desistente e série sem turma não ficam pendentes.
+  await expect(linha("Um A")).toHaveCount(0);
+  await expect(painel.getByRole("heading", { name: "E2E Painel Vazio" })).toHaveCount(0);
+  await expect(painel.getByText(/^Pela turma original/)).toHaveCount(0);
+
+  const { turmas } = (await (await page.request.get("/api/turmas")).json()) as {
+    turmas: { id: string; rotulo: string; horarios: { id: string }[] }[];
+  };
+  const alunos = await alunosDaMassa(page);
+  for (const [nome, faltoso] of [
+    ["Um B", alunos.get("Remanejado 1")],
+    ["Dois A", undefined],
+  ] as const) {
+    const turma = turmas.find((item) => item.rotulo === `E2E Painel ${nome}`);
+    if (!turma) throw new Error(`Turma da massa não encontrada: ${nome}.`);
+    const salva = await page.request.post("/api/frequencias", {
+      data: {
+        dia: DIA,
+        turmaId: turma.id,
+        revisao: 0,
+        faltas: faltoso
+          ? [{ alunoId: faltoso.id, horarios: turma.horarios.map(({ id }) => id) }]
+          : [],
+        confirmarHistorico: true,
+      },
+    });
+    expect(salva.status(), await salva.text()).toBe(200);
   }
-  await expect(anterior).toBeDisabled();
+  await page
+    .getByRole("button", { name: "Atualizar tela", exact: true })
+    .locator("visible=true")
+    .first()
+    .click();
+  await expect(linha("Um B")).toHaveAccessibleName(/, salva às \d{2}:\d{2}, 1 falta$/);
+  await expect(linha("Dois A")).toHaveAccessibleName(/, salva às \d{2}:\d{2}, todos presentes$/);
+  await expect(linha("Dois B")).toHaveAccessibleName(/, sem chamada/);
+  // O remanejado da série "Dois" também tem outra origem, mas a série não foi escolhida.
+  await expect(painel.getByText(/^Pela turma original/)).toHaveText(
+    "Pela turma original: E2E Painel Um A, 1 falta.",
+  );
+
+  await verPor(painel, "Semana");
+  const semana = painel.getByRole("region", { name: "Faltas da semana por turma", exact: true });
+  const naSemana = (turma: string) =>
+    semana
+      .getByRole("row", { name: new RegExp(`^E2E Painel ${turma}`) })
+      .getByRole("cell")
+      .nth(semanaDeChamada(DIA).indexOf(DIA));
+  await expect(naSemana("Um B")).toContainText("1 falta, acima do esperado");
+  await expect(naSemana("Dois A")).toContainText("0 faltas");
+  await expect(naSemana("Dois B")).toContainText("sem chamada");
+
+  await verPor(painel, "Dia");
+  await linha("Dois B").click();
+  const secao = page.getByRole("region", { name: "Fazer chamada", exact: true });
   await expect(
-    painelAtivo.getByRole("article", { name: /^1 de \d+: Toda a escola$/ }),
-  ).toBeInViewport();
+    secao.getByRole("button", { name: "Turma da chamada: E2E Painel Dois B", exact: true }),
+  ).toBeVisible();
+  await expect(secao.locator("#dia-frequencia")).toHaveAccessibleName(
+    new RegExp(DIA.split("-").reverse().join("/")),
+  );
 });
 
-test.describe("infrequência do dia", () => {
-  test.use({ serviceWorkers: "block" });
-
-  test("distingue ausência de chamadas, calcula a taxa e alinha os cartões no feriado", async ({
-    page,
-  }, testInfo) => {
-    const { alunos } = (await (await page.request.get("/api/alunos")).json()) as {
-      alunos: Aluno[];
-    };
-    const nomes = ["E2E Painel Remanejado 1", "E2E Painel Aluno 2", "E2E Painel Remanejado 2"];
-    const chamados = alunos.filter((aluno) => nomes.includes(aluno.nome));
-    expect(chamados).toHaveLength(3);
-    const nomeFeriado = "E2E Painel Dia sem aula";
-    let estado: "vazio" | "falta" | "presenca" | "feriado" = "vazio";
-    await page.route("**/api/frequencias?dia=**", async (rota) => {
-      const dia = new URL(rota.request().url()).searchParams.get("dia") ?? "";
-      const frequencias: Frequencia[] =
-        estado === "vazio" || estado === "feriado"
-          ? []
-          : chamados.map((aluno, indice) => ({
-              dia,
-              turmaId: aluno.turmaId,
-              alunos: [aluno.id],
-              revisao: 1,
-              atualizadoEm: `${dia}T12:00:00Z`,
-              atualizadoPorNome: null,
-              faltas:
-                estado === "falta" && indice === 0
-                  ? [{ alunoId: aluno.id, horarios: ["aula-sintetica"] }]
-                  : [],
-            }));
-      await rota.fulfill({
-        json:
-          estado === "feriado"
-            ? { frequencias, feriado: { dia, nome: nomeFeriado } }
-            : { frequencias, feriado: null },
-      });
-    });
-    // O cenário histórico usa apenas saídas e feriados sintéticos, mesmo que
-    // a instalação contenha registros no mesmo dia civil.
-    await page.route("**/api/saidas?dia=**", (rota) => rota.fulfill({ json: { saidas: [] } }));
-    await page.setViewportSize({ width: 320, height: 780 });
-    await page.goto("/");
-    await aguardarHidratacao(page);
-    await trocarVisao(page, "Painel", "painel");
-    // O estado pode ser semanal se o relógio do servidor estiver em outro dia.
-    if (
-      (await page.locator("#dia-painel").getAttribute("aria-label"))?.startsWith("Resumo da semana")
-    ) {
-      await page.getByRole("button", { name: "Dia anterior", exact: true }).click();
-    }
-    // A referência vem do servidor: não depende do relógio/fuso do runner.
-    const rotulo = await page.locator("#dia-painel").getAttribute("aria-label");
-    const dataExibida = rotulo?.match(/\d{2}\/\d{2}\/\d{4}/)?.[0];
-    if (!dataExibida) throw new Error(`Data do Painel não encontrada: ${rotulo}`);
-    const dias = datasDoPainel(dataExibida.split("/").reverse().join("-"));
-    await escolherDataNoPeriodo(page, "Dia do painel", dias[0]);
-    const resumo = page.getByRole("group", { name: "Resumo do dia" });
-    const barra = resumo.getByRole("progressbar", { name: "Infrequência do dia" });
-    await expect(resumo).toHaveAttribute("aria-busy", "false");
-    await expect(resumo.getByText("Sem dados", { exact: true })).toBeVisible();
-    await expect(resumo.getByText("0%", { exact: true })).toHaveCount(0);
-    await expect(barra).toHaveAttribute("aria-valuetext", "Sem dados");
-
-    estado = "falta";
-    await page.getByRole("button", { name: "Dia seguinte", exact: true }).click();
-    await expect(page.locator("#dia-painel")).toHaveAccessibleName(
-      new RegExp(dias[1].split("-").reverse().join("/")),
-    );
-    await expect(resumo.getByText("33,3%", { exact: true })).toBeVisible();
-    await expect(barra).toHaveAttribute("aria-valuenow", "33");
-    await expect(barra).toHaveAttribute("aria-valuetext", /33,3% de infrequência, acima do limite/);
-    await expect(resumo.getByText("Acima do limite", { exact: true })).toBeVisible();
-    await expect(
-      page.getByRole("article", { name: /: Toda a escola$/ }).getByText(/faltas \(F \+ FJ\)/),
-    ).toHaveCount(0);
-    const escola = page.getByRole("article", { name: /: Toda a escola$/ });
-    await escola
-      .getByRole("img", { name: "Faltas do dia por série", exact: true })
-      .scrollIntoViewIfNeeded();
-    const legenda = escola.getByRole("table", { name: "Legenda de Faltas do dia por série" });
-    await expect(legenda.getByText("1 de 1 alunos com chamada", { exact: true })).toBeVisible();
-    await testInfo.attach("Legenda clara", {
-      body: await escola.screenshot(),
-      contentType: "image/png",
-    });
-    await page.emulateMedia({ colorScheme: "dark" });
-    await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", "dark");
-    await testInfo.attach("Legenda escura", {
-      body: await escola.screenshot(),
-      contentType: "image/png",
-    });
-    await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-      .toBe(true);
-
-    estado = "presenca";
-    await page.getByRole("button", { name: "Dia seguinte", exact: true }).click();
-    await expect(page.locator("#dia-painel")).toHaveAccessibleName(
-      new RegExp(dias[2].split("-").reverse().join("/")),
-    );
-    await expect(resumo.getByText("0%", { exact: true })).toBeVisible();
-    await expect(resumo.getByText("Sem dados", { exact: true })).toHaveCount(0);
-    await expect(barra).toHaveAttribute("aria-valuenow", "0");
-    await expect(barra).toHaveAttribute("aria-valuetext", /0% de infrequência, dentro do esperado/);
-    await expect(resumo.getByText("Esperado", { exact: true })).toBeVisible();
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(resumo.getByText("Dentro do esperado", { exact: true })).toBeVisible();
-    await page.setViewportSize({ width: 320, height: 780 });
-
-    estado = "feriado";
-    await page.getByRole("button", { name: "Dia seguinte", exact: true }).click();
-    await expect(page.locator("#dia-painel")).toHaveAccessibleName(
-      new RegExp(dias[3].split("-").reverse().join("/")),
-    );
-    await expect(resumo.getByText(nomeFeriado, { exact: true })).toBeVisible();
-    const cobertura = page.getByRole("group", { name: "Cobertura do dia" });
-    await expect(cobertura.getByText(nomeFeriado, { exact: true })).toBeVisible();
-    const iconeInfrequencia = resumo.locator("[data-simbolo]").first();
-    const iconeCobertura = cobertura.locator("[data-simbolo]").first();
-    const [estiloInfrequencia, estiloCobertura] = await Promise.all(
-      [iconeInfrequencia, iconeCobertura].map((elemento) =>
-        elemento.evaluate((no) => {
-          const estilo = getComputedStyle(no);
-          return {
-            borderRadius: estilo.borderRadius,
-            borderWidth: estilo.borderWidth,
-            width: estilo.width,
-            height: estilo.height,
-          };
-        }),
-      ),
-    );
-    expect(estiloInfrequencia).toEqual(estiloCobertura);
-    const [tamanhoFonteInfrequencia, tamanhoFonteCobertura] = await Promise.all([
-      resumo
-        .getByText(nomeFeriado, { exact: true })
-        .evaluate((elemento) => getComputedStyle(elemento).fontSize),
-      cobertura
-        .getByText(nomeFeriado, { exact: true })
-        .evaluate((elemento) => getComputedStyle(elemento).fontSize),
-    ]);
-    expect(tamanhoFonteInfrequencia).toBe(tamanhoFonteCobertura);
-  });
+test("conta os desistentes até o dia e abre o cadastro de alunos", async ({ page }) => {
+  const painel = await abrirPainel(page);
+  const desistentes = painel
+    .getByRole("region", { name: "Desistentes", exact: true })
+    .getByRole("button");
+  await expect(desistentes).toContainText("E2E Painel Um A");
+  await desistentes.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Alunos" })).toBeAttached();
+  await expect(page.locator("main").first()).toHaveAttribute("data-visao", "gestao");
 });
 
-test.describe("gráfico personalizado por período", () => {
-  // A consulta simulada cobre estados de rede sem interferência do cache do PWA.
-  test.use({ serviceWorkers: "block" });
+test("distingue dia sem chamada, com faltas, com todos presentes e feriado", async ({ page }) => {
+  const [segunda, terca, quarta, quinta] = datasDoPainel(HOJE);
+  await comBanco((cliente) =>
+    cliente.query("insert into feriados (dia, nome, atualizado_em) values ($1, $2, now())", [
+      quinta,
+      FERIADO,
+    ]),
+  );
+  const alunos = await alunosDaMassa(page);
+  const chamados = ["Remanejado 1", "Aluno 2", "Remanejado 2"].map((nome) => alunos.get(nome));
+  await page.route(`**/api/frequencias?de=${segunda}&ate=*`, (rota) =>
+    rota.fulfill({
+      json: {
+        frequencias: chamados.flatMap((aluno, indice) => [
+          chamada(aluno, terca, indice === 0 ? "F" : undefined),
+          chamada(aluno, quarta),
+        ]),
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 320, height: 780 });
+  const painel = await abrirPainel(page);
+  await escolherDataNoPeriodo(page, "Escolher outro dia", segunda);
+  const resumo = painel.getByRole("group", { name: "Resumo do dia", exact: true });
+  await expect(resumo).toHaveText("Nenhuma chamada salva");
 
-  async function abrirPersonalizado(page: Page) {
-    await page.goto("/");
-    await aguardarHidratacao(page);
-    await trocarVisao(page, "Painel", "painel");
-    await rolarAteGrafico(page, "Personalizado");
-    return page.getByRole("region", { name: "Infrequência personalizada" });
+  await botaoDoDia(painel, terca).click();
+  await expect(resumo).toContainText("33,3% de infrequência");
+  await expect(resumo.getByText("Acima do limite", { exact: true })).toBeVisible();
+
+  await botaoDoDia(painel, quarta).click();
+  await expect(resumo).toContainText("0,0% de infrequência");
+  await expect(resumo.getByText("Esperado", { exact: true })).toBeVisible();
+
+  await botaoDoDia(painel, quinta).click();
+  await expect(resumo).toHaveText(`Feriado: ${FERIADO}`);
+  await expect(painel.getByRole("button", { name: /^Abrir a chamada de / })).toHaveCount(0);
+  await conferirLargura(page);
+
+  await verPor(painel, "Semana");
+  const escola = painel.getByRole("row", { name: /^Escola/ }).getByRole("cell");
+  await expect(escola).toHaveText(["", "33,3%", "0,0%", "", ""]);
+  await conferirLargura(page);
+});
+
+test.describe("infrequência por período", () => {
+  const doPeriodo = (de: string, ate: string) => (url: URL) =>
+    url.pathname === "/api/frequencias" &&
+    url.searchParams.get("de") === de &&
+    url.searchParams.get("ate") === ate;
+  const INICIO = `${HOJE.slice(0, 7)}-01`;
+
+  async function abrirPeriodo(page: Page) {
+    await abrirPainel(page);
+    return abrirInfrequenciaPorPeriodo(page);
   }
 
-  async function chamadasSinteticas(page: Page): Promise<Frequencia[]> {
-    const { alunos } = (await (await page.request.get("/api/alunos")).json()) as {
-      alunos: Aluno[];
-    };
-    const um = alunos.find((item) => item.nome === "E2E Painel Remanejado 1");
-    const dois = alunos.find((item) => item.nome === "E2E Painel Remanejado 2");
-    if (!um || !dois) throw new Error("Massa sintética do Painel não encontrada.");
-    return [
-      {
-        dia: "2026-08-31",
-        turmaId: um.turmaId,
-        alunos: [um.id],
-        faltas: [{ alunoId: um.id, horarios: ["aula-sintetica"] }],
-        revisao: 1,
-        atualizadoEm: "2026-08-31T12:00:00Z",
-      },
-      {
-        dia: "2026-09-01",
-        turmaId: um.turmaId,
-        alunos: [um.id],
-        faltas: [],
-        revisao: 1,
-        atualizadoEm: "2026-09-01T12:00:00Z",
-      },
-      {
-        dia: "2026-09-01",
-        turmaId: dois.turmaId,
-        alunos: [dois.id],
-        faltas: [{ alunoId: dois.id, horarios: ["aula-sintetica"], justificativa: "D" }],
-        revisao: 1,
-        atualizadoEm: "2026-09-01T12:00:00Z",
-      },
-    ];
-  }
+  const gerar = (quadro: Locator) =>
+    quadro.getByRole("button", { name: "Gerar gráfico", exact: true }).click();
 
-  test("gera entre meses, filtra série e turma e volta ao gráfico diário", async ({ page }) => {
-    const painel = await abrirPersonalizado(page);
-    const chamadas = await chamadasSinteticas(page);
-    const consultas: string[] = [];
-    await page.route("**/api/frequencias?de=**", async (rota) => {
-      consultas.push(new URL(rota.request().url()).search);
-      await rota.fulfill({ json: { frequencias: chamadas } });
-    });
-    const nomes = await page
-      .locator('[role="article"][aria-roledescription="cartão"]')
-      .evaluateAll((elementos) => elementos.map((item) => item.getAttribute("aria-label")));
-    expect(nomes.at(-1)).toMatch(/: Personalizado$/);
-    // Cartões ainda não visitados não são montados pelo carrossel.
-    await expect(
-      page
-        .getByRole("group", { name: "Cartões de gráficos" })
-        .getByRole("article", { name: /: Desistentes$/ }),
-    ).toHaveCount(0);
-    await expect(page.getByRole("group", { name: "Resumo do dia" })).toBeVisible();
+  test("gera entre meses, filtra série e turma e conserva o resultado", async ({ page }) => {
+    const alunos = await alunosDaMassa(page);
+    const [um, dois] = [alunos.get("Remanejado 1"), alunos.get("Remanejado 2")];
+    await page.route(doPeriodo("2026-08-31", "2026-09-01"), (rota) =>
+      rota.fulfill({
+        json: {
+          frequencias: [
+            chamada(um, "2026-08-31", "F"),
+            chamada(um, "2026-09-01"),
+            chamada(dois, "2026-09-01", "FJ"),
+          ],
+        },
+      }),
+    );
+    const quadro = await abrirPeriodo(page);
     await escolherDataNoPeriodo(page, "Data inicial do gráfico", "2026-08-31");
     await escolherDataNoPeriodo(page, "Data final do gráfico", "2026-09-01");
-    await expect(painel.getByRole("combobox", { name: "Turma", exact: true })).toBeDisabled();
-    await painel.getByRole("button", { name: "Gerar gráfico", exact: true }).click();
-    await painel.locator("[data-grafico-sob-demanda]").scrollIntoViewIfNeeded();
-    await expect(painel.getByRole("img", { name: "Faltas do período por série" })).toBeVisible();
-    await expect(painel.getByText("De 31/08/2026 a 01/09/2026", { exact: true })).toBeVisible();
-    const resumo = painel.getByRole("group", { name: "Resumo do período" });
-    await expect(resumo).toContainText("66,7%");
+    const turma = quadro.getByRole("combobox", { name: "Turma", exact: true });
+    await expect(turma).toBeDisabled();
+    await gerar(quadro);
+    await quadro.locator("[data-grafico-sob-demanda]").scrollIntoViewIfNeeded();
+    await expect(quadro.getByRole("img", { name: "Faltas do período por série" })).toBeVisible();
+    await expect(quadro.getByText("De 31/08/2026 a 01/09/2026", { exact: true })).toBeVisible();
+    const resumo = quadro.getByRole("group", { name: "Resumo do período" });
     await expect(resumo.locator("strong")).toHaveText(["2", "3", "0", "66,7%"]);
-    expect(consultas).toEqual(["?de=2026-08-31&ate=2026-09-01"]);
 
-    await painel.getByRole("combobox", { name: "Série", exact: true }).click();
+    await quadro.getByRole("combobox", { name: "Série", exact: true }).click();
     await page.getByRole("option", { name: "E2E Painel Um", exact: true }).click();
     await expect(resumo).toHaveCount(0);
-    await painel.getByRole("combobox", { name: "Turma", exact: true }).click();
+    await turma.click();
     await page.getByRole("option", { name: "E2E Painel Um B", exact: true }).click();
-    await painel.getByRole("button", { name: "Gerar gráfico", exact: true }).click();
-    await painel.locator("[data-grafico-sob-demanda]").scrollIntoViewIfNeeded();
+    await gerar(quadro);
+    await quadro.locator("[data-grafico-sob-demanda]").scrollIntoViewIfNeeded();
     await expect(
-      painel.getByRole("img", { name: "Faltas do período por turma da E2E Painel Um" }),
+      quadro.getByRole("img", { name: "Faltas do período por turma da E2E Painel Um" }),
     ).toBeVisible();
-    await expect(resumo.locator("strong")).toHaveText(["1", "2", "0", "50%"]);
-    await expect(painel.getByRole("table", { name: /^Legenda de / })).not.toContainText(
+    await expect(resumo.locator("strong")).toHaveText(["1", "2", "0", "50,0%"]);
+    await expect(quadro.getByRole("table", { name: /^Legenda de / })).not.toContainText(
       "E2E Painel Dois",
     );
 
-    await rolarAteGrafico(page, "Toda a escola");
-    await expect(painel).toHaveCount(0);
-    await expect(page.getByRole("group", { name: "Resumo do dia" })).toBeVisible();
-    await expect(
-      page.getByRole("combobox", { name: "Gráfico em exibição", exact: true }),
-    ).toContainText("Toda a escola");
-    await rolarAteGrafico(page, "Personalizado");
-    await expect(
-      painel.getByRole("group", { name: "Resumo do período" }).locator("strong"),
-    ).toHaveText(["1", "2", "0", "50%"]);
-    await expect(painel.getByRole("combobox", { name: "Turma", exact: true })).toContainText(
-      "E2E Painel Um B",
-    );
+    await trocarVisao(page, "Chamada", "chamada");
+    await trocarVisao(page, "Painel", "painel");
+    await expect(resumo.locator("strong")).toHaveText(["1", "2", "0", "50,0%"]);
+    await expect(turma).toContainText("E2E Painel Um B");
   });
 
   test("distingue período vazio, presença sem falta e falha com nova tentativa", async ({
     page,
   }) => {
-    const painel = await abrirPersonalizado(page);
-    const chamadas = await chamadasSinteticas(page);
-    let estado: "vazio" | "presenca" | "erro" = "vazio";
-    await page.route("**/api/frequencias?de=**", async (rota) => {
-      if (estado === "erro")
-        await rota.fulfill({
-          status: 503,
-          json: { error: "Não foi possível carregar o período." },
-        });
-      else
-        await rota.fulfill({
-          json: {
-            frequencias:
-              estado === "vazio"
-                ? []
-                : chamadas.map((item) => ({
-                    ...item,
-                    dia: new URL(rota.request().url()).searchParams.get("de") ?? "",
-                    faltas: [],
-                  })),
-          },
-        });
-    });
-    const gerar = painel.getByRole("button", { name: "Gerar gráfico", exact: true });
-    await gerar.click();
-    await expect(painel.getByText("Nenhuma chamada salva neste período e recorte")).toBeVisible();
-    await expect(painel.getByRole("group", { name: "Resumo do período" })).toContainText(
-      "Sem dados",
-    );
-    estado = "presenca";
-    await gerar.click();
+    const alunos = await alunosDaMassa(page);
+    let resposta: { status?: number; json: object } = { json: { frequencias: [] } };
+    await page.route(doPeriodo(INICIO, HOJE), (rota) => rota.fulfill(resposta));
+    const quadro = await abrirPeriodo(page);
+    const resumo = quadro.getByRole("group", { name: "Resumo do período" });
+    await gerar(quadro);
+    await expect(quadro.getByText("Nenhuma chamada salva neste período e recorte")).toBeVisible();
+    await expect(resumo).toContainText("Sem dados");
+
+    resposta = { json: { frequencias: [chamada(alunos.get("Remanejado 1"), INICIO)] } };
+    await gerar(quadro);
     await expect(
-      painel.getByText("Nenhuma falta registrada neste período e recorte"),
+      quadro.getByText("Nenhuma falta registrada neste período e recorte"),
     ).toBeVisible();
-    await expect(painel.getByRole("group", { name: "Resumo do período" })).toContainText("0%");
-    estado = "erro";
-    await gerar.click();
-    await expect(painel.getByRole("alert")).toHaveText("Não foi possível carregar o período.");
-    await expect(painel.getByRole("group", { name: "Resumo do período" })).toHaveCount(0);
-    estado = "vazio";
-    await gerar.click();
-    await expect(painel.getByRole("alert")).toHaveCount(0);
-    await expect(painel.getByText("Nenhuma chamada salva neste período e recorte")).toBeVisible();
+    await expect(resumo).toContainText("0%");
+
+    resposta = { status: 503, json: { error: "Não foi possível carregar o período." } };
+    await gerar(quadro);
+    await expect(quadro.getByRole("alert")).toHaveText("Não foi possível carregar o período.");
+    await expect(resumo).toHaveCount(0);
+
+    resposta = { json: { frequencias: [] } };
+    await gerar(quadro);
+    await expect(quadro.getByRole("alert")).toHaveCount(0);
+    await expect(quadro.getByText("Nenhuma chamada salva neste período e recorte")).toBeVisible();
   });
 
   test("recusa intervalo invertido e maior que 366 dias sem consultar a API", async ({ page }) => {
-    const painel = await abrirPersonalizado(page);
-    let consultas = 0;
-    await page.route("**/api/frequencias?de=**", async (rota) => {
-      consultas += 1;
-      await rota.fulfill({ json: { frequencias: [] } });
+    const consultas: string[] = [];
+    page.on("request", (pedido) => {
+      const { searchParams } = new URL(pedido.url());
+      if (searchParams.get("ate") === "2026-08-31") consultas.push(pedido.url());
     });
-    // Defina ambos os extremos: o início padrão depende da data de execução.
+    const quadro = await abrirPeriodo(page);
+    // Define os dois extremos: o início padrão depende da data de execução.
     await escolherDataNoPeriodo(page, "Data inicial do gráfico", "2026-09-01");
     await escolherDataNoPeriodo(page, "Data final do gráfico", "2026-08-31");
-    await painel.getByRole("button", { name: "Gerar gráfico", exact: true }).click();
-    await expect(painel.getByRole("alert")).toHaveText(
+    await gerar(quadro);
+    await expect(quadro.getByRole("alert")).toHaveText(
       "A data final deve ser igual ou posterior à inicial.",
     );
     await escolherDataNoPeriodo(page, "Data inicial do gráfico", "2025-08-01");
-    await painel.getByRole("button", { name: "Gerar gráfico", exact: true }).click();
-    await expect(painel.getByRole("alert")).toHaveText(
+    await gerar(quadro);
+    await expect(quadro.getByRole("alert")).toHaveText(
       "O período é grande demais. Escolha até 366 dias.",
     );
-    expect(consultas).toBe(0);
+    expect(consultas).toEqual([]);
   });
 
   test("no celular, os controles e o gráfico cabem em 360 pixels", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
-    const painel = await abrirPersonalizado(page);
-    const chamadas = await chamadasSinteticas(page);
-    await page.route("**/api/frequencias?de=**", async (rota) => {
-      await rota.fulfill({
+    const alunos = await alunosDaMassa(page);
+    await page.route(doPeriodo(INICIO, HOJE), (rota) =>
+      rota.fulfill({
         json: {
-          frequencias: chamadas
-            .filter((item) => item.dia === "2026-09-01")
-            .map((item) => ({
-              ...item,
-              dia: new URL(rota.request().url()).searchParams.get("de") ?? "",
-            })),
+          frequencias: [
+            chamada(alunos.get("Remanejado 1"), INICIO),
+            chamada(alunos.get("Remanejado 2"), INICIO, "FJ"),
+          ],
         },
-      });
-    });
-    await painel.getByRole("button", { name: "Gerar gráfico", exact: true }).click();
-    // O gráfico abaixo dos controles só é montado quando chega perto da tela.
-    await painel.locator("[data-grafico-sob-demanda]").scrollIntoViewIfNeeded();
-    const grafico = painel.getByRole("img", { name: "Faltas do período por série" });
+      }),
+    );
+    const quadro = await abrirPeriodo(page);
+    await gerar(quadro);
+    // O gráfico só é montado quando chega perto da tela.
+    await quadro.locator("[data-grafico-sob-demanda]").scrollIntoViewIfNeeded();
+    const grafico = quadro.getByRole("img", { name: "Faltas do período por série" });
     await expect(grafico).toBeVisible();
-    await expect(page.getByRole("article", { name: /: Personalizado$/ })).toBeInViewport();
     // A dica flutuante precisa continuar inteira na tela estreita.
     await grafico.hover({ position: { x: 88, y: 22 } });
     const dica = grafico.locator(".MuiChartsTooltip-root");
     await expect(dica).toBeVisible();
     await expect
       .poll(async () => {
-        const largura = await page.evaluate(() => window.innerWidth);
-        const dicaCaixa = await dica.boundingBox();
-        return Boolean(
-          dicaCaixa && dicaCaixa.x >= -1 && dicaCaixa.x + dicaCaixa.width <= largura + 1,
-        );
+        const caixa = await dica.boundingBox();
+        return Boolean(caixa && caixa.x >= -1 && caixa.x + caixa.width <= 361);
       })
       .toBe(true);
-    const semCorte = await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    );
-    expect(semCorte).toBe(true);
+    await conferirLargura(page);
   });
 });

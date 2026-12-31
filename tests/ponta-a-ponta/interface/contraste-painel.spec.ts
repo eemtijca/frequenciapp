@@ -1,4 +1,4 @@
-// Disposição dos indicadores, contraste, foco de teclado e área de toque dos controles do Painel.
+// Contraste, foco de teclado e área de toque dos controles do Painel nos dois temas.
 import { expect, test, type Locator } from "@playwright/test";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { medirAreaToque } from "../../apoio/area-toque";
@@ -39,44 +39,6 @@ async function medirCores(controle: Locator) {
   };
 }
 
-test("os cartões de indicadores empilham no celular e ficam lado a lado com respiro", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  const periodo = page.getByRole("button", { name: /^(Dia do painel|Resumo da semana):/ });
-  await expect(periodo).toBeVisible();
-  if ((await periodo.getAttribute("aria-label"))?.startsWith("Resumo da semana")) {
-    await page.getByRole("button", { name: "Dia anterior", exact: true }).click();
-  }
-  const resumo = page.getByRole("group", { name: "Resumo do dia", exact: true });
-  const cobertura = page.getByRole("group", { name: "Cobertura do dia", exact: true });
-  await expect(resumo).toBeVisible();
-  await expect(cobertura).toBeVisible();
-
-  for (const largura of [320, 390, 768, 904, 905, 1440]) {
-    await page.setViewportSize({ width: largura, height: 900 });
-    const celular = largura < 600;
-    await expect
-      .poll(async () => {
-        const [a, b] = await Promise.all([resumo.boundingBox(), cobertura.boundingBox()]);
-        if (!a || !b) return "indefinido";
-        if (celular) {
-          if (Math.abs(a.x - b.x) > 1 || b.y <= a.y) return "não empilhados";
-          if (b.y - (a.y + a.height) < 15) return "espaçamento insuficiente";
-          if (Math.abs(a.width - b.width) > 2) return "larguras diferentes";
-          return "empilhados";
-        }
-        if (Math.abs(a.y - b.y) >= 1 || b.x <= a.x) return "não estão lado a lado";
-        if (b.x - (a.x + a.width) < 15) return "espaçamento insuficiente";
-        if (Math.abs(a.width - b.width) > 2) return "larguras diferentes";
-        return "lado a lado";
-      })
-      .toBe(celular ? "empilhados" : "lado a lado");
-  }
-});
-
 for (const tema of ["light", "dark"] as const) {
   test(`os controles do Painel são legíveis e alcançáveis em ${tema}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -86,31 +48,34 @@ for (const tema of ["light", "dark"] as const) {
     await aguardarHidratacao(page);
     await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
     await abrirDiaSeResumo(page);
-    const anterior = page.getByRole("button", { name: "Dia anterior", exact: true });
-    const seguinte = page.getByRole("button", { name: "Dia seguinte", exact: true });
-    const resumo = page.getByRole("button", { name: /^Resumo da semana:/ });
-    // Um dia atrás, as duas setas respondem. Na segunda-feira, esse dia é o domingo do resumo.
-    await anterior.click();
-    await expect(seguinte).toBeEnabled();
-    if (await resumo.isVisible()) await anterior.click();
     await page.mouse.move(389, 843);
 
-    const datas = [anterior, page.getByRole("button", { name: /^Dia do painel:/ }), seguinte];
-    for (const controle of [
-      ...datas,
-      page.getByRole("button", { name: "Próximo gráfico", exact: true }),
-    ]) {
+    const calendario = page.getByRole("button", { name: /^Escolher outro dia:/ });
+    const modos = page.getByRole("group", { name: "Ver por dia ou por semana", exact: true });
+    const dias = page.getByRole("group", { name: "Dia da semana", exact: true });
+    await expect(dias.getByRole("button", { pressed: true })).toHaveCount(1);
+    // Estes são menores que o alvo de toque, que passa da borda sem ser coberto pelo vizinho.
+    const pequenos = [calendario, ...(await modos.getByRole("button").all())];
+    for (const controle of pequenos)
+      expect((await medirAreaToque(controle)).recebeToque).toBe(true);
+    const controles = [...pequenos, ...(await dias.getByRole("button", { disabled: false }).all())];
+    for (const controle of controles) {
       const cores = await medirCores(controle);
       expect(contraste(cores.texto, cores.fundo)).toBeGreaterThanOrEqual(4.5);
-      await controle.scrollIntoViewIfNeeded();
       const area = await medirAreaToque(controle);
       expect(Math.min(area.width, area.height)).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
     }
 
+    // A opção ligada se distingue pelo fio no trilho e pelo preenchimento nos dias.
+    const modo = await medirCores(modos.getByRole("button", { name: "Dia", pressed: true }));
+    expect(contraste(modo.fio, modo.atras)).toBeGreaterThanOrEqual(3);
+    const dia = await medirCores(dias.getByRole("button", { pressed: true }));
+    expect(contraste(dia.fundo, dia.atras)).toBeGreaterThanOrEqual(3);
+
     // O Tab marca a entrada por teclado, e o contorno aparece de um controle ao seguinte.
     await page.keyboard.press("Tab");
-    await anterior.focus();
-    for (const controle of datas) {
+    await calendario.focus();
+    for (const controle of controles) {
       await expect(controle).toBeFocused();
       await expect(controle).toHaveCSS("outline-style", "solid");
       await expect(controle).toHaveCSS("outline-width", `${TOKENS_LAYOUT.controle.foco}px`);

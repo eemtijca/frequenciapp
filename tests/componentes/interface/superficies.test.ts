@@ -1,4 +1,4 @@
-// Confere largura das janelas ancoradas, anúncio das confirmações, calendário e abas.
+// Confere largura das janelas ancoradas, anúncio das confirmações, calendário, abas e linhas.
 import { devices, expect, type Browser, type Page } from "@playwright/test";
 import { afterAll, beforeAll, it } from "vitest";
 import { contraste, type Rgb } from "../../helpers/cor";
@@ -105,4 +105,12 @@ it("as abas mostram o nome inteiro da menor largura à maior", async () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
     });
   }
+});
+
+it("a linha sem ação não se anuncia como botão", async () => {
+  await comCena(390, async (page) => {
+    await expect(page.getByText("1 desistente")).toBeVisible();
+    await expect(page.getByRole("button", { name: /desistente/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /2 pendências/ })).toBeEnabled();
+  });
 });

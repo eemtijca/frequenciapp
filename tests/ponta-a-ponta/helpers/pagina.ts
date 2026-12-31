@@ -375,16 +375,6 @@ export async function abrirAbaMovimentacao(
   await abrirDiaSeResumo(page);
 }
 
-/** Escolhe o cartão de gráfico indicado no seletor da faixa. */
-export async function rolarAteGrafico(page: Page, nome: string) {
-  const faixa = page.getByRole("group", { name: "Cartões de gráficos" });
-  const seletor = page.getByRole("combobox", { name: "Gráfico em exibição", exact: true });
-  await seletor.click();
-  await page.getByRole("option", { name: nome, exact: true }).click();
-  await expect(page.getByRole("article", { name: new RegExp(`: ${nome}$`) })).toBeVisible();
-  return faixa;
-}
-
 /** Escolhe uma data no popover de período, navegando pelos meses até o alvo. */
 export async function escolherDataNoPeriodo(
   page: Page,
@@ -511,17 +501,17 @@ export async function abrirNotificacoes(page: Page): Promise<void> {
   await conta.getByRole("menuitem", { name: "Notificações", exact: true }).click();
 }
 
-/** Escolhe a turma de origem na Grade, no seletor móvel ou nos botões do desktop. */
+/** Abre o quadro Infrequência por período, que começa recolhido no fim do Painel. */
+export async function abrirInfrequenciaPorPeriodo(page: Page): Promise<Locator> {
+  const quadro = page.getByRole("region", { name: "Infrequência personalizada", exact: true });
+  await quadro.getByRole("button", { name: "Infrequência por período", exact: true }).click();
+  await expect(quadro.getByRole("button", { name: "Gerar gráfico", exact: true })).toBeVisible();
+  return quadro;
+}
+
+/** Escolhe a turma de origem na Grade. */
 export async function escolherTurmaNaGrade(page: Page, nome: RegExp): Promise<void> {
   const grade = page.getByRole("region", { name: "Grade de frequência", exact: true });
-  const seletor = grade.getByRole("combobox", {
-    name: "Turma de origem da grade",
-    exact: true,
-  });
-  if (await seletor.isVisible().catch(() => false)) {
-    await seletor.click();
-    await page.getByRole("option", { name: nome }).first().click();
-    return;
-  }
-  await grade.getByRole("button", { name: nome }).first().click();
+  await grade.getByRole("combobox", { name: "Turma de origem da grade", exact: true }).click();
+  await page.getByRole("option", { name: nome }).first().click();
 }

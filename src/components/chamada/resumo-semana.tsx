@@ -61,7 +61,6 @@ interface Props {
   pausado?: boolean;
   viewId?: string;
   fuso: string;
-  onRecarregarConfiguracoes?: () => Promise<void>;
   onAbrirDia: (dia: string) => void;
 }
 
@@ -260,7 +259,6 @@ export function VistaResumoSemana({
   pausado = false,
   viewId = contexto === "painel" ? "painel" : "chamada",
   fuso,
-  onRecarregarConfiguracoes,
   onAbrirDia,
 }: Props) {
   const tema = useTheme();
@@ -272,9 +270,6 @@ export function VistaResumoSemana({
 
   const carregar = useCallback(
     async (sinal: AbortSignal) => {
-      const configuracao = onRecarregarConfiguracoes
-        ? onRecarregarConfiguracoes().catch(() => undefined)
-        : Promise.resolve(undefined);
       const [frequenciasResultado, saidasResultado, entradasResultado, parciaisResultado] =
         await Promise.allSettled([
           pedir<{ frequencias: Frequencia[] }>(`/api/frequencias?de=${de}&ate=${ate}`, {
@@ -297,7 +292,6 @@ export function VistaResumoSemana({
               )
             : Promise.resolve({ registros: [] as RegistroPersonalizado[] }),
         ]);
-      await configuracao;
       if (frequenciasResultado.status === "rejected") {
         throw frequenciasResultado.reason;
       }
@@ -331,7 +325,7 @@ export function VistaResumoSemana({
       };
       return { dados, assinatura: JSON.stringify(dados) };
     },
-    [ate, de, mostrarSaidas, onRecarregarConfiguracoes, painel, podeOperar, turmas],
+    [ate, de, mostrarSaidas, painel, podeOperar, turmas],
   );
 
   const resumo = useResumoSemanal<DadosSemana>({

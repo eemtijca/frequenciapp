@@ -1,17 +1,11 @@
-// Painel sem botão de atualizar (atualiza sozinho) e botão da planilha ao lado
+// Painel que se atualiza ao voltar para a aba do navegador e botão da planilha ao lado
 // das abas Saídas e Entradas. Dados sintéticos.
 import { expect, test } from "@playwright/test";
 import { mesSeguinte, ultimoDiaDeChamada } from "@/domain/frequencia";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
-import { escolherMesNoPeriodo } from "../helpers/calendario";
 import { diaCorrente } from "../helpers/dia";
-import {
-  selecionarRelatorio,
-  aguardarHidratacao,
-  escolherDataNoPeriodo,
-  trocarVisao,
-} from "../helpers/pagina";
+import { aguardarHidratacao, escolherDataNoPeriodo, trocarVisao } from "../helpers/pagina";
 
 test.beforeAll(criarMassaE2E);
 test.afterAll(limparMassaE2E);
@@ -19,152 +13,60 @@ test.afterAll(limparMassaE2E);
 test.describe("atualização do Painel ao voltar para a aba", () => {
   test.use({ serviceWorkers: "block" });
 
-  for (const mesCoincide of [true, false]) {
-    test(`sem botão de atualizar, com mês ${mesCoincide ? "coincidente" : "diferente"}`, async ({
-      page,
-    }) => {
-      const mesAtual = diaCorrente().slice(0, 7);
-      const mesDia = mesSeguinte(mesAtual, -1);
-      const dia = ultimoDiaDeChamada(`${mesDia}-15`);
-      const mesCompartilhado = mesCoincide ? mesDia : mesAtual;
-      expect(dia.slice(0, 7) === mesCompartilhado).toBe(mesCoincide);
+  test("relê o dia aberto e o mês em uso, sem ninguém tocar em atualizar", async ({ page }) => {
+    const mesAtual = diaCorrente().slice(0, 7);
+    const dia = ultimoDiaDeChamada(`${mesSeguinte(mesAtual, -1)}-15`);
+    await page.goto("/");
+    await aguardarHidratacao(page);
 
-      await page.goto("/");
-      await aguardarHidratacao(page);
-
-      // A resposta sintética usa os IDs da massa isolada, sem gravar frequências no banco.
-      const respostaAlunos = await page.request.get("/api/alunos");
-      expect(respostaAlunos.status()).toBe(200);
-      const { alunos } = (await respostaAlunos.json()) as {
-        alunos: { id: string; nome: string; turmaId: string }[];
-      };
-      const alunosE2E = alunos.filter((aluno) => /^E2E Aluno (Um|Dois)$/.test(aluno.nome));
-      expect(alunosE2E).toHaveLength(2);
-      const [primeiroAluno, segundoAluno] = alunosE2E;
-      if (!primeiroAluno || !segundoAluno) throw new Error("Massa E2E incompleta.");
-      expect(primeiroAluno.turmaId).toBe(segundoAluno.turmaId);
-      const turmaId = primeiroAluno.turmaId;
-      let acionado = false;
-      let atualizado = false;
-      await page.route("**/api/frequencias?*", async (rota) => {
-        const pedido = rota.request();
-        const url = new URL(pedido.url());
-        const doMes = url.searchParams.size === 1 && url.searchParams.get("mes") === mesDia;
-        const doDia = url.searchParams.size === 1 && url.searchParams.get("dia") === dia;
-        if (pedido.method() !== "GET" || (!doMes && !doDia)) {
-          await rota.continue();
-          return;
-        }
-        // No mês compartilhado, só a consulta disparada sincronicamente pelo
-        // evento recebe o novo dado; uma consulta paralela não serve de prova.
-        const requisicaoDeAtualizacao =
-          acionado &&
-          (mesCoincide ? doMes && pedido.headers()["x-e2e-visibilidade"] === "1" : doDia);
-        if (requisicaoDeAtualizacao) atualizado = true;
-        const frequencia = {
-          dia,
-          turmaId,
-          revisao: 1,
-          atualizadoEm: `${dia}T12:00:00.000Z`,
-          atualizadoPorNome: "E2E",
-          alunos: alunosE2E.map((aluno) => aluno.id),
-          aulas: ["aula-sintetica"],
-          faltas: atualizado ? [{ alunoId: primeiroAluno.id, horarios: ["aula-sintetica"] }] : [],
-        };
-        await rota.fulfill({
-          json: {
-            ...(doDia ? { feriado: null } : {}),
-            frequencias: [frequencia],
-          },
-        });
+    // A resposta sintética usa os alunos da massa, sem gravar frequências no banco.
+    const respostaAlunos = await page.request.get("/api/alunos");
+    expect(respostaAlunos.status()).toBe(200);
+    const { alunos } = (await respostaAlunos.json()) as {
+      alunos: { id: string; nome: string; turmaId: string }[];
+    };
+    const daMassa = alunos.filter((aluno) => /^E2E Aluno (Um|Dois)$/.test(aluno.nome));
+    const [primeiro, segundo] = daMassa;
+    if (!primeiro || !segundo) throw new Error("Massa E2E incompleta.");
+    expect(primeiro.turmaId).toBe(segundo.turmaId);
+    let faltou = false;
+    const consultas: string[] = [];
+    await page.route("**/api/frequencias?*", async (rota) => {
+      const { searchParams } = new URL(rota.request().url());
+      consultas.push(searchParams.toString());
+      const [de, ate] = [searchParams.get("de"), searchParams.get("ate")];
+      if (!de || !ate || dia < de || dia > ate) return rota.continue();
+      await rota.fulfill({
+        json: {
+          frequencias: [
+            {
+              dia,
+              turmaId: primeiro.turmaId,
+              revisao: 1,
+              atualizadoEm: `${dia}T12:00:00.000Z`,
+              atualizadoPorNome: "E2E",
+              alunos: daMassa.map((aluno) => aluno.id),
+              aulas: ["aula-sintetica"],
+              faltas: faltou ? [{ alunoId: primeiro.id, horarios: ["aula-sintetica"] }] : [],
+            },
+          ],
+        },
       });
-      await selecionarRelatorio(page, "Histórico");
-      const historico = page.getByRole("region", { name: "Histórico de frequências", exact: true });
-      const cargaDoMes = page.waitForResponse((resposta) => {
-        const url = new URL(resposta.url());
-        return (
-          url.pathname === "/api/frequencias" && url.searchParams.get("mes") === mesCompartilhado
-        );
-      });
-      await escolherMesNoPeriodo(page, historico, "Mês do histórico", mesCompartilhado);
-      const mesCarregado = await cargaDoMes;
-      expect(mesCarregado.status()).toBe(200);
-      expect(await mesCarregado.finished()).toBeNull();
-      await trocarVisao(page, "Painel", "painel");
-      await expect(page.getByRole("button", { name: "Atualizar indicadores" })).toHaveCount(0);
-      await expect(
-        page.getByRole("heading", { name: /^(?:Painel|Resumo da escola)$/, level: 1 }),
-      ).toBeAttached();
-
-      const consultaInicial = page.waitForResponse((resposta) => {
-        const url = new URL(resposta.url());
-        return url.pathname === "/api/frequencias" && url.searchParams.get("dia") === dia;
-      });
-      await escolherDataNoPeriodo(page, "Dia do painel", dia);
-      const inicial = await consultaInicial;
-      expect(inicial.status()).toBe(200);
-      expect(await inicial.finished()).toBeNull();
-
-      const resumo = page.getByRole("group", { name: "Resumo do dia" });
-      const indicador = resumo.getByRole("progressbar", { name: "Infrequência do dia" });
-      await expect(resumo.getByText("0%", { exact: true })).toBeVisible();
-      await expect(indicador).toHaveAttribute("aria-valuenow", "0");
-
-      // O mês compartilhado usa ?mes=; fora dele o Painel refaz ?dia=.
-      // Armamos a observação antes do evento e só aguardamos depois de dispará-lo.
-      const consulta = page.waitForResponse((resposta) => {
-        const url = new URL(resposta.url());
-        return (
-          resposta.request().method() === "GET" &&
-          url.pathname === "/api/frequencias" &&
-          url.searchParams.size === 1 &&
-          (mesCoincide
-            ? url.searchParams.get("mes") === mesCompartilhado &&
-              resposta.request().headers()["x-e2e-visibilidade"] === "1"
-            : url.searchParams.get("dia") === dia)
-        );
-      });
-      // O fechamento do calendário reinstala o listener em um efeito React.
-      // Marca apenas fetches síncronos ao dispatch e exige a configuração, que
-      // o listener solicita nas duas variantes, antes de considerar o evento atendido.
-      await expect
-        .poll(
-          async () => {
-            acionado = true;
-            return page.evaluate(
-              (mesEsperado) => {
-                const original = window.fetch;
-                const caminhos: string[] = [];
-                window.fetch = (entrada, opcoes) => {
-                  const pedido = new Request(entrada, opcoes);
-                  const url = new URL(pedido.url);
-                  caminhos.push(`${url.pathname}${url.search}`);
-                  pedido.headers.set("x-e2e-visibilidade", "1");
-                  return original(pedido);
-                };
-                try {
-                  document.dispatchEvent(new Event("visibilitychange"));
-                } finally {
-                  window.fetch = original;
-                }
-                return (
-                  caminhos.includes("/api/configuracoes") &&
-                  (!mesEsperado || caminhos.includes(`/api/frequencias?mes=${mesEsperado}`))
-                );
-              },
-              mesCoincide ? mesCompartilhado : "",
-            );
-          },
-          { timeout: 15_000, intervals: [500] },
-        )
-        .toBe(true);
-      const resposta = await consulta;
-      expect(resposta.status()).toBe(200);
-      expect(await resposta.finished()).toBeNull();
-      await expect(resumo.getByText("50%", { exact: true })).toBeVisible();
-      await expect(indicador).toHaveAttribute("aria-valuetext", /50% de infrequência/);
     });
-  }
+    await trocarVisao(page, "Painel", "painel");
+    await escolherDataNoPeriodo(page, "Escolher outro dia", dia);
+    const resumo = page.getByRole("group", { name: "Resumo do dia", exact: true });
+    await expect(resumo).toContainText("0,0% de infrequência");
+
+    faltou = true;
+    consultas.length = 0;
+    // O Painel volta a ouvir a aba do navegador em um efeito, depois que o calendário fecha.
+    await expect(async () => {
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect(resumo).toContainText("50,0% de infrequência", { timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+    expect(consultas).toContain(`mes=${mesAtual}`);
+  });
 });
 
 test("Saídas e entradas: o botão da planilha fica na linha das abas", async ({ page }) => {

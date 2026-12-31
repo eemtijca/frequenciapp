@@ -109,6 +109,15 @@ export const sombraSoNoClaro = {
   [noEscuro]: { boxShadow: "none" },
 } as const;
 
+/** Véu do ponteiro: realça a linha sem trocar a cor do fundo que ela tiver. */
+export const veuDoPonteiro = {
+  "@media (hover: hover)": {
+    "&:hover": {
+      boxShadow: `inset 0 0 0 100vmax var(--${PREFIXO_VARIAVEIS}-palette-action-hover)`,
+    },
+  },
+} as const;
+
 /** Curvas e durações da especificação de movimento. */
 export const movimento = {
   estado: { duracao: "120ms", curva: "ease-out" },

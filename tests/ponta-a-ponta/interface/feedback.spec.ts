@@ -1,8 +1,8 @@
-// Feedback visual: toasts, trava de toque duplo e tipografia.
+// Feedback visual: avisos na tela e trava de toque duplo.
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_E2E, comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { entrar } from "../helpers/auth";
-import { abrirChamada, selecionarRelatorio, trocarVisao } from "../helpers/pagina";
+import { abrirChamada, trocarVisao } from "../helpers/pagina";
 
 // A resposta chega antes do segundo toque, com a janela ainda saindo da tela.
 const TOQUE_DUPLO = { clickCount: 2, delay: 70 };
@@ -58,24 +58,6 @@ test.describe("toasts e toque duplo", () => {
     await expect(avisos).toHaveCount(1);
     await expect(page.getByRole("row").filter({ hasText: "E2E Feedback" })).toHaveCount(1);
     expect(gravacoes).toHaveLength(1);
-  });
-
-  test("a exportação CSV avisa com um toast", async ({ page }) => {
-    await page.goto("/");
-    const painel = await selecionarRelatorio(page, "Grade");
-    const pilula = painel.getByRole("button", { name: /E2E Ano A/ });
-    if (await pilula.isVisible().catch(() => false))
-      await pilula.evaluate((elemento: HTMLElement) => elemento.click());
-    await painel.getByRole("table").first().waitFor();
-    await page.getByRole("button", { name: "Baixar planilha (CSV)" }).click();
-    const downloadDialogo = page.getByRole("dialog", { name: "Preparar download" });
-    await downloadDialogo.getByLabel("Arquivo original sem senha").check();
-    const [download] = await Promise.all([
-      page.waitForEvent("download"),
-      downloadDialogo.getByRole("button", { name: "Baixar arquivo original" }).click(),
-    ]);
-    expect(download.suggestedFilename()).toMatch(/\.csv$/);
-    await expect(page.getByText("Planilha baixada.")).toBeVisible();
   });
 });
 

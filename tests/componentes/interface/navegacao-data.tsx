@@ -279,7 +279,6 @@ function PainelDiarioFixture() {
         series={[{ id: turma.serieId, nome: turma.serieNome, ordem: 1 }]}
         turmas={[turma]}
         frequencias={[]}
-        saidas={[]}
         configuracoes={CONFIGURACOES_PADRAO}
         podeOperar={!opcoes.has("consulta")}
         onRecarregar={vazio}
@@ -364,7 +363,6 @@ const telas = {
       mes="2026-11"
       series={[]}
       frequencias={[]}
-      saidas={[]}
       configuracoes={CONFIGURACOES_PADRAO}
       podeOperar
       onRecarregar={vazio}
