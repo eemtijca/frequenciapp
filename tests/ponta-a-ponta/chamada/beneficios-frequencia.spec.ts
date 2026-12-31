@@ -5,7 +5,13 @@ import {
 } from "../../helpers/categorias-configuracoes";
 import { test, expect, type Page } from "@playwright/test";
 import { comBanco } from "../helpers/banco";
-import { aguardarHidratacao, escolherDataNoPeriodo, trocarVisao } from "../helpers/pagina";
+import {
+  abrirChamada,
+  aguardarHidratacao,
+  barraDaChamada,
+  escolherDataNoPeriodo,
+  trocarVisao,
+} from "../helpers/pagina";
 import {
   descartarConfiguracoes,
   selecionarAcaoConfiguracoes,
@@ -330,4 +336,60 @@ test("a regra criada e editada na Gestão muda o alerta mostrado na Chamada", as
   await page.getByRole("alertdialog").getByRole("button", { name: "Excluir" }).click();
   await expect(final.getByText(NOME_BENEFICIO)).toHaveCount(0);
   await salvarConfiguracoes(page);
+});
+
+test("o alerta rola por trás da contagem e da barra de salvar da Chamada", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const alunoIds = await comBanco(async (banco) => {
+    await banco.query("delete from frequencias where turma_id=$1", [turmaId]);
+    await banco.query(
+      "insert into beneficios_frequencia (nome,percentual_minimo_frequencia,atualizado_em) values ($1,100,now())",
+      [NOME_BENEFICIO],
+    );
+    const novos = await banco.query<{ id: string }>(
+      `insert into alunos (nome,turma_id,turma_original_id,ordem,criado_em)
+       select $1 || linha,$2,$2,linha,'2020-01-01T12:00:00Z' from generate_series(3,30) as linhas(linha)
+       returning id`,
+      [`${prefixo} Rolagem `, turmaId],
+    );
+    return [...ids, ...novos.rows.map(({ id }) => id)];
+  });
+  const resposta = await page.request.post("/api/frequencias", {
+    data: {
+      dia,
+      turmaId,
+      revisao: 0,
+      ...(diaDaSemanaIso(dia) === 6 ? { sabadoLetivo: true } : {}),
+      faltas: alunoIds.map((alunoId) => ({ alunoId })),
+    },
+  });
+  expect(resposta.ok()).toBe(true);
+
+  const chamada = await abrirChamada(page, new RegExp(`^${prefixo} A$`));
+  const alertas = chamada.getByRole("button", { name: /passou do limite de faltas do mês/ });
+  await expect(alertas).toHaveCount(alunoIds.length);
+  const contagem = chamada.getByRole("button", { name: "Resumo", exact: true }).locator("..");
+  for (const barra of [contagem, barraDaChamada(chamada)]) {
+    const barraPresa = await barra.elementHandle();
+    if (!barraPresa) throw new Error("Barra fora da tela");
+    // Com o centro do alerta no centro da barra, quem aparece ali é a barra.
+    await expect
+      .poll(() =>
+        alertas.nth(15).evaluate((alerta, presa) => {
+          const centro = (elemento: Element) => {
+            const { x, y, width, height } = elemento.getBoundingClientRect();
+            return { x: x + width / 2, y: y + height / 2 };
+          };
+          alerta
+            .closest('[data-pager="principal"] > section')
+            ?.scrollBy(0, centro(alerta).y - centro(presa).y);
+          const { x, y } = centro(alerta);
+          return {
+            centrado: Math.abs(y - centro(presa).y) < 2,
+            barraPorCima: presa.contains(document.elementFromPoint(x, y)),
+          };
+        }, barraPresa),
+      )
+      .toEqual({ centrado: true, barraPorCima: true });
+  }
 });
