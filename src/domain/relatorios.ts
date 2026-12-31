@@ -112,27 +112,6 @@ export function limiaresDoPainel(percentuais: {
   };
 }
 
-/** Resumo do dia com ausências, saídas e taxa. */
-export interface ResumoDia extends ContagemDia {
-  ausencias: number;
-  saidas: number;
-  infrequencia: number;
-}
-
-export function resumoDoDia(
-  marcas: Map<string, Marca>,
-  esperados: number,
-  saidasDoDia: SaidaAntecipada[] = [],
-): ResumoDia {
-  const contagem = contagemDeMarcas(marcas, esperados);
-  return {
-    ...contagem,
-    ausencias: ausencias(contagem),
-    saidas: new Set(saidasDoDia.map((saida) => saida.alunoId)).size,
-    infrequencia: infrequencia(contagem),
-  };
-}
-
 /** Cobertura do dia: quanto do total já tem chamada salva e o que falta. */
 export interface CoberturaTurmaDia {
   turma: Turma;

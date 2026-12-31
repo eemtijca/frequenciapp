@@ -5,12 +5,7 @@ import { expect, test } from "@playwright/test";
 import { escolherAcaoAluno } from "../../helpers/acoes-aluno";
 import { comBanco } from "../helpers/banco";
 import { hojeEDomingo } from "../helpers/dia";
-import {
-  aguardarHidratacao,
-  escolherTurmaNaChamada,
-  rolarAteGrafico,
-  trocarVisao,
-} from "../helpers/pagina";
+import { aguardarHidratacao, escolherTurmaNaChamada, trocarVisao } from "../helpers/pagina";
 
 // A desistência marcada hoje aparece na chamada a partir de hoje. No domingo
 // não há chamada do dia, então o fluxo não pode ser conferido.
@@ -53,7 +48,7 @@ test.afterAll(async () => {
   await limparMassa();
 });
 
-test("move, marca desistência e bloqueia a Chamada com gráfico próprio", async ({ page }) => {
+test("move, marca a desistência, bloqueia a Chamada e aparece no Painel", async ({ page }) => {
   await page.goto("/");
   await aguardarHidratacao(page);
   await trocarVisao(page, "Gestão", "gestao");
@@ -105,9 +100,7 @@ test("move, marca desistência e bloqueia a Chamada com gráfico próprio", asyn
   await expect(aluno.getByText("Desistente", { exact: true })).toBeVisible();
 
   await trocarVisao(page, "Painel", "painel");
-  await rolarAteGrafico(page, "Desistentes");
-  await expect(page.getByRole("heading", { name: "Desistentes até este dia" })).toBeVisible();
-  await expect(page.getByRole("img", { name: "Desistentes por série" })).toBeVisible();
-  const linha = page.getByRole("row").filter({ hasText: "E2E Desistencia" });
-  await expect(linha.getByRole("cell", { name: "1 desistente", exact: true })).toBeVisible();
+  const desistentes = page.getByRole("region", { name: "Desistentes", exact: true });
+  await expect(desistentes).toContainText("1 desistente até hoje");
+  await expect(desistentes).toContainText("E2E Desistencia B");
 });

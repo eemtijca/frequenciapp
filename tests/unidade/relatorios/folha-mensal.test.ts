@@ -2,12 +2,14 @@
 // letivos sem chamada, com dados sintéticos.
 import { describe, expect, it } from "vitest";
 import {
+  avisosDaFolhaMensal,
   diasLetivosSemChamada,
   nomeArquivoFolhaMensal,
   recortarDiasComChamada,
   rotulosDaFolhaMensal,
   situacaoDoMes,
 } from "@/domain/folha-mensal";
+import type { Aluno, Frequencia } from "@/domain/frequencia";
 import type { MarcaDaFolha, RelatorioGrade } from "@/domain/relatorio-grade";
 
 function relatorio(marcas: MarcaDaFolha[][]): RelatorioGrade {
@@ -112,5 +114,53 @@ describe("diasLetivosSemChamada", () => {
         sabadosLetivos: ["2026-11-07"],
       }),
     ).toEqual(["2026-11-07"]);
+  });
+});
+
+describe("avisosDaFolhaMensal", () => {
+  const turmas = ["a", "b", "c", "d"].map((id) => ({ id, rotulo: `1º ano ${id.toUpperCase()}` }));
+  const alunos: Aluno[] = turmas.map(({ id }) => ({
+    id: `aluno-${id}`,
+    nome: `Aluno ${id}`,
+    turmaId: id,
+    turmaOriginalId: id,
+    ordem: 1,
+    ativo: id !== "d",
+  }));
+  const chamada = (turmaId: string, dia: string): Frequencia => ({
+    dia,
+    turmaId,
+    revisao: 1,
+    atualizadoEm: `${dia}T12:00:00Z`,
+    atualizadoPorNome: null,
+    faltas: [],
+    alunos: [`aluno-${turmaId}`],
+  });
+  const avisar = (frequencias: Frequencia[], quais = turmas) =>
+    avisosDaFolhaMensal({
+      mes: "2026-11",
+      hoje: "2026-11-05",
+      turmas: quais,
+      alunos,
+      frequencias,
+      horarios: [],
+      feriados: [{ dia: "2026-11-02", nome: "Finados" }],
+    });
+
+  it("lista só a turma com dia letivo sem chamada, sem contar feriado nem dia futuro", () => {
+    const completa = ["2026-11-03", "2026-11-04", "2026-11-05"].map((dia) => chamada("a", dia));
+    expect(avisar([...completa, chamada("b", "2026-11-04")], turmas.slice(0, 2))).toEqual([
+      { turma: "1º ano B", semFolha: false, diasSemChamada: ["2026-11-03", "2026-11-05"] },
+    ]);
+  });
+
+  it("avisa que a turma sem chamada fica sem folha e ignora a que não tem aluno ativo", () => {
+    expect(avisar([chamada("a", "2026-10-30")], turmas.slice(2))).toEqual([
+      {
+        turma: "1º ano C",
+        semFolha: true,
+        diasSemChamada: ["2026-11-03", "2026-11-04", "2026-11-05"],
+      },
+    ]);
   });
 });

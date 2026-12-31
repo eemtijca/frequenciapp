@@ -57,7 +57,7 @@ test("a falta em parte das aulas e a justificada chegam aos relatórios", async 
   await expect(historico.getByText(/1 saída parcial/).first()).toBeVisible();
 
   const grade = await selecionarRelatorio(page, "Grade");
-  await escolherTurmaNaGrade(page, /E2E Ano A/);
+  await escolherTurmaNaGrade(page, /^E2E Ano A$/);
   await escolherMesNoPeriodo(page, grade, "Mês da consulta", dia.slice(0, 7));
   for (const leitura of [
     `E2E Aluno Um presente em parte das aulas em ${dia}, 2 de 3 aulas`,

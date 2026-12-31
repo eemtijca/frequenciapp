@@ -4,7 +4,8 @@ import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
-import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
+import { baixarOriginal } from "../helpers/downloads";
+import { abrirTurmaNaChamada, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 
 const CABECALHO = "turma_atual;ordem;nome;turma_original";
 
@@ -63,14 +64,9 @@ test.describe("relação de alunos em CSV", () => {
     await expect(page.getByText("Relação importada.")).toBeVisible();
 
     await painel.getByRole("button", { name: "Exportar relação" }).click();
-    const downloadDialogo = page.getByRole("dialog", { name: "Preparar download" });
-    await downloadDialogo.getByLabel("Arquivo original sem senha").check();
-    const [arquivo] = await Promise.all([
-      page.waitForEvent("download"),
-      downloadDialogo.getByRole("button", { name: "Baixar arquivo original" }).click(),
-    ]);
+    const arquivo = await baixarOriginal(page.getByRole("dialog", { name: "Preparar download" }));
     expect(arquivo.suggestedFilename()).toBe("frequenciapp-relacao-alunos.csv");
-    const conteudo = await readFile((await arquivo.path()) ?? "", "utf8");
+    const conteudo = await readFile(await arquivo.path(), "utf8");
     const linhas = conteudo.replace(/^﻿/, "").split("\r\n");
     expect(linhas[0]).toBe(CABECALHO);
     expect(linhas.filter((linha) => linha.startsWith("E2E Ano A;"))).toEqual([
@@ -78,12 +74,8 @@ test.describe("relação de alunos em CSV", () => {
       "E2E Ano A;2;E2E Aluno Um;E2E Ano A",
     ]);
 
-    await trocarVisao(page, "Chamada", "chamada");
-    const secao = page.locator('section[aria-label="Fazer chamada"]');
-    // Com uma turma só, a Chamada já abre nela, sem o seletor.
-    const turma = secao.getByRole("button", { name: /E2E Ano A/ }).first();
-    if (await turma.isVisible().catch(() => false)) await turma.click();
-    const nomes = secao.getByRole("button", { name: /^E2E Aluno (Um|Dois)/ });
+    const chamada = await abrirTurmaNaChamada(page, /^E2E Ano A$/);
+    const nomes = chamada.getByRole("button", { name: /^E2E Aluno (Um|Dois)/ });
     await expect(nomes.first()).toHaveAccessibleName(/^E2E Aluno Dois/);
   });
 });

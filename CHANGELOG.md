@@ -45,6 +45,9 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - O ícone do aplicativo passa a ser o quadro de lista com marca de verificação, em branco sobre o verde #008241. O traçado escolhido fica em `design/icone/mestre.svg` e no favicon `src/app/icon.svg`; os PNGs `any`, `maskable` e o ícone do iOS saem de `pnpm run icones:gerar`, e os `maskable` reduzem o desenho para caber no círculo seguro do Android. O tema e as demais cores da interface não mudam. A versão do service worker sobe para renovar o cache.
 - A Chamada mostra mais alunos por tela: turma e data dividem uma linha e a lista vem logo abaixo, sem o passo Iniciar, sem setas de dia e sem o cartão de resumo. A confirmação lista quem está com falta e a justificativa, e depois de salvar um botão leva à próxima turma sem chamada. Tocar de novo no nome abre a justificativa; só o P desfaz a falta. A decisão está na [ADR-114](docs/adr/114-telas-com-menos-passos.md).
+- O Painel abre a próxima turma sem chamada com um toque e mostra a semana em dois modos: um dia, com a situação de cada turma, ou uma tabela de turmas por dias, inclusive na semana em andamento. O carrossel e as roscas do dia saem, e a infrequência por período fica recolhida no fim da tela.
+- Na Grade, o botão Exportar reúne a folha mensal, o relatório, o CSV e o envio à planilha em uma janela, cada saída com nome e descrição. Tocar em um aluno abre uma janela com as faltas do período, e dia sem aula e sem chamada deixa de ocupar coluna.
+- Por aluno mostra uma turma por vez e abre, para cada aluno, um calendário do mês com as marcas, as faltas, as saídas e o acumulado. O botão Emitir relatório, que só avisava que a função viria depois, sai.
 - Botões, campos e seletores têm forma de pílula, com duas alturas e uma sombra curta nos botões e seletores. A barra do topo mostra o nome da tela, e as janelas abrem junto à borda inferior no celular. As fontes, as cores e os ícones não mudam. A decisão está na [ADR-113](docs/adr/113-forma-dos-controles-e-barra-do-topo.md).
 - A Chamada e as Configurações usam a mesma barra de salvar, encostada na navegação inferior no celular, e os avisos aparecem acima dela.
 - A lista da Chamada numera os alunos. A marcação fica só com P e F: tocar na F marca a falta e mostra o campo opcional de justificativa, e a F fica azul quando há motivo. O Resumo reúne os filtros Todos, Faltas, Justificadas e Presentes, e a lista deixa de repetir o nome da turma e a contagem de alunos.
@@ -61,9 +64,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - Novo sistema de design visual em todas as telas: tokens forest sobre superfícies tonais claras e escuras, tipografia Wix Madefor Display, Instrument Sans e Red Hat Mono e ícones Material Symbols em toda a interface, com remoção de `@mui/icons-material`.
 - Navegação refeita: menu lateral no desktop agrupado em Diário, Acadêmico, Análise e Gestão; no celular, barra inferior adaptativa por papel e folha Mais dinâmica substituindo a gaveta lateral, com destinos de Relatórios, Gestão e Configurações achatados, contexto por papel, configuração, dia, rascunhos e conexão, foco contido e retorno ao botão Mais. No celular, o cabeçalho mantém Atualizar tela e Notificações, e o Tema passa ao menu da conta, sem repetir essas ações na folha.
 - Avisos globais em React-Toastify com o visual do novo sistema, mantendo fila, durações, escopo por sessão e a ação de tentar novamente; o alerta embutido de tela continua no Material UI.
-- Painel com cartões separados de Infrequência, Cobertura e Pendências na Seduc.
 - A Entrada usa o logotipo oficial do aplicativo. Na Chamada, o Resumo da semana acompanha a largura da lista diária.
-- Na consulta diária de Horários, as faixas de Intervalo e Almoço chegam às bordas do cartão. A Grade compacta o cabeçalho do resumo no período, mantendo os rótulos e as contagens visíveis.
+- Na consulta diária de Horários, as faixas de Intervalo e Almoço chegam às bordas do cartão.
 - Em Gestão, Alunos, Novo aluno ocupa toda a largura no celular, com os outros quatro comandos em duas colunas.
 - As tabelas de Gestão, a grade semanal editável de Horários e a Chamada Parcial agrupam ações múltiplas por linha no botão de três pontos. Ações únicas continuam diretas e as confirmações permanecem.
 - Galeria de imagens removida do repositório: permanecem versionadas apenas as quatro capturas exibidas no README, regeneradas no novo visual.
@@ -104,13 +106,13 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - Em Relatórios, Saídas e Entradas reúne os grupos de período e agrupamento quando há espaço, mantém seus alvos de 48 px e compacta a faixa de filtros e totais para mostrar os registros mais cedo.
 
-- Por aluno organiza mês, busca e comandos de expansão, separa a ação Emitir relatório e explica as siglas dos contadores. A Grade quebra nomes longos sem retirar a coluna fixa.
+- A Grade quebra nomes longos sem retirar a coluna fixa.
 
 - O Resumo de Relatórios reúne mês, série e turma, aproxima os indicadores dos filtros e amplia a área de evolução em painéis largos. Os dados diários e os controles do ranking ganham alvos maiores, sem mudar cálculos, critérios ou ordenação.
 
 - A interface migra para Material UI 9.6 com tema em variáveis CSS, componentes compartilhados e gráficos MUI X; o FrequenciBI mantém Recharts como exceção documentada. Tailwind, Radix, Lucide, Sonner, next-themes e Motion foram removidos. A galeria de validação fica fora do Git; somente as quatro capturas oficiais do README são versionadas.
 
-- Abas selecionadas têm contorno distinto do foco, seletores de data e hora seguem a borda dos campos de texto, e o FrequenciBI mostra datas e dicas em português. No Painel, a legenda da infrequência informa o dia consultado e explicita que o número de faltas exclui justificativas; a Chamada informa quando o total inclui justificativas. Os cálculos não mudam.
+- Abas selecionadas têm contorno distinto do foco, seletores de data e hora seguem a borda dos campos de texto, e o FrequenciBI mostra datas e dicas em português.
 
 - Gestão e Configurações usam a folha Mais no celular e o menu lateral a partir de 1024 px. Escolher um destino final fecha a folha e leva o foco à tela; dispensá-la devolve o foco ao gatilho. A preferência Animações da interface fica no menu da conta e é lembrada no navegador.
 
@@ -175,15 +177,13 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - As superfícies, os controles e os campos passam a usar um contrato único de tokens nos temas claro e escuro. Controles neutros têm fundo suave e borda de 1 px nos dois temas, campos usam a mesma borda funcional, o raio fica padronizado em 16 px e os estados desabilitados deixam de usar opacidade global. O contrato está no [ADR-061](docs/adr/061-superficies-controles-e-temas.md).
 
-- O carrossel do Painel mantém o gráfico montado durante a atualização automática e preserva o estado dos cartões já visitados, sem recarregar a visualização ao trocar de série.
-
 - Saídas e Entradas compartilham os mesmos campos de formulário, mantendo rótulos, ordem, validação e confirmação de cada tela.
 
 - Os testes de componente passam a usar fixtures e navegador compartilhados, uma matriz de contraste das primitivas e um job de interface no CI. As suítes antigas de cor exata foram substituídas pelo contrato de tokens.
 
 - O filtro dos seletores pesquisáveis mantém um indicador de foco visível em cores forçadas. O seletor de período recupera o foco ao fechar o calendário e permite a quebra de linha para preservar a leitura da data e do dia em telas estreitas.
 
-- A navegação, a conta, os comandos do cabeçalho, os atalhos da entrada, as ações por ícone nas listas da Gestão e as ações auxiliares e de organização dos gráficos do FrequenciBI deixam de ter fundos individuais em repouso, mantendo a seleção e as ações principais em destaque. No tema claro, as setas de data do Painel e as ações Registrar e Editar da Chamada Parcial ganham fundos mais visíveis. Em cores forçadas, a aba selecionada mantém um contorno mesmo depois que o foco muda.
+- A navegação, a conta, os comandos do cabeçalho, os atalhos da entrada, as ações por ícone nas listas da Gestão e as ações auxiliares e de organização dos gráficos do FrequenciBI deixam de ter fundos individuais em repouso, mantendo a seleção e as ações principais em destaque. No tema claro, as ações Registrar e Editar da Chamada Parcial ganham fundos mais visíveis. Em cores forçadas, a aba selecionada mantém um contorno mesmo depois que o foco muda.
 
 - A ação Tentar de novo da página offline volta a abrir a página solicitada quando a conexão retorna, sem depender de script inline bloqueado pela política de segurança.
 
@@ -238,13 +238,12 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - Em telas estreitas, os botões das integrações de planilhas não passam mais da borda do cartão, e os grupos que quebram linha mantêm o espaço entre as linhas.
 - Sair do Gerador de horários com alterações não salvas mostra no aviso o nome dele, e não o da Chamada Parcial.
 - No toque duplo, o segundo toque não aciona mais o botão da janela nem a opção da lista que surgiu no mesmo lugar, e não repete a ação enquanto a janela fecha.
-- O Painel indica Fora do período letivo quando a série filtrada não tem chamada salva nessa data, em vez de Sem alunos.
+- O Painel indica Fora do período letivo quando não há chamada salva nessa data, em vez de Sem alunos.
 - Na lista da prova, o presente marcado deixa de sumir no tema escuro. A marca usa os tokens do tema, nos dois esquemas.
 
 - Os menus de ações da Chamada Parcial e de Horários deixam de cobrir a barra inferior e o menu lateral.
 - Abrir menus e diálogos por toque deixa de exibir o anel de foco no WebKit; o contorno continua restrito à navegação por teclado. Os diálogos de horário usam o nome do campo como rótulo acessível, em vez do título genérico do seletor.
 - O primeiro registro do service worker não anuncia uma atualização nem recarrega a página; uma atualização posterior na mesma aba volta a exibir o aviso para o usuário.
-- No Painel, os cartões de Infrequência e Cobertura ficam empilhados no celular, mantendo o mesmo espaçamento entre eles; a partir de 600 px, continuam lado a lado.
 - Os alertas e botões deixam de incluir o nome da ligadura do ícone no texto do DOM, preservando a cópia e a leitura do conteúdo.
 - Descartar a edição de uma aula devolve o foco ao menu da aula, e as ações de Alunos cabem em uma linha com 48 px a 360 px.
 - O comando `executor` aceita `--migrar-configuracao` em uma adoção com par ativo para realocar os env-files do par para o novo `diretorioConfig`, além de `arquivoRclone` e `cifra.arquivoChavePublica` quando somente o caminho mudar e o conteúdo do arquivo for o mesmo. Preserva estado, trava, backup, montagem, remoto, tipo e destinatário da cifra e política de atualização e recusa qualquer outra divergência. A publicação e a adoção também conferem a leitura dos arquivos versionados de observabilidade e de seus overrides locais pelos contêineres sem privilégio antes de publicar o par ou subir o Compose, recusando arquivos ausentes, links simbólicos ou modos sem leitura para outros; os arquivos do Alertmanager só são exigidos quando `COMPOSE_PROFILES` inclui `alertas` ou `*`.

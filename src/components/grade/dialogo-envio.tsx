@@ -14,12 +14,10 @@ import Radio from "@mui/material/Radio";
 import RadioGroup from "@mui/material/RadioGroup";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { contar } from "@/domain/texto";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
-import { useOnline } from "@/lib/use-online";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
@@ -28,6 +26,9 @@ import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { Simbolo } from "../ui/mui/simbolo";
 import { somenteLeitor } from "@/theme/sistema";
+import { contar } from "@/domain/texto";
+import { rotuloDataCurta } from "@/domain/frequencia";
+import { useOnline } from "@/lib/use-online";
 
 interface PlanoResumo {
   turmaOriginalId: string;
@@ -98,18 +99,13 @@ const ROTULO_ANDAMENTO: Record<Andamento, string> = {
 const SEM_CONFIRMACAO =
   "Não foi possível confirmar o resultado na planilha. Confira a aba antes de reenviar; o reenvio não sobrescreve o que já foi gravado.";
 
-/** Dia AAAA-MM-DD como dd/mm, para a lista de dias do envio. */
-function diaCurto(dia: string): string {
-  return `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
-}
-
 /** Até três dias por extenso; acima disso, o intervalo e a quantidade. */
 function resumirDias(dias: string[]): string {
   const primeiro = dias[0];
   const ultimo = dias[dias.length - 1];
   if (!primeiro || !ultimo) return "";
-  if (dias.length <= 3) return dias.map(diaCurto).join(", ");
-  return `${diaCurto(primeiro)} a ${diaCurto(ultimo)} (${dias.length} dias)`;
+  if (dias.length <= 3) return dias.map(rotuloDataCurta).join(", ");
+  return `${rotuloDataCurta(primeiro)} a ${rotuloDataCurta(ultimo)} (${dias.length} dias)`;
 }
 
 /** Só o que tem valor: zeros não aparecem, para a prévia caber numa olhada. */
@@ -121,14 +117,12 @@ function chipsDoPlano(item: PlanoResumo, modoCompleto: boolean): string[] {
     r.novasColunas > 0 ? contar(r.novasColunas, "coluna nova", "colunas novas") : "",
     r.novosAlunos > 0 ? contar(r.novosAlunos, "aluno novo", "alunos novos") : "",
     r.sinalizar > 0 ? contar(r.sinalizar, "situação de aluno", "situações de aluno") : "",
-    r.vincular > 0
-      ? `${r.vincular} ${r.vincular === 1 ? "linha ganha" : "linhas ganham"} o código do aluno`
-      : "",
+    r.vincular > 0 ? `${contar(r.vincular, "linha ganha", "linhas ganham")} o código do aluno` : "",
     modoCompleto && r.substituir > 0 ? contar(r.substituir, "substituição", "substituições") : "",
     modoCompleto && (r.removerLinhas > 0 || r.removerColunas > 0)
       ? `Excluir: ${[
-          r.removerLinhas > 0 ? contar(r.removerLinhas, "linha", "linhas") : "",
-          r.removerColunas > 0 ? contar(r.removerColunas, "coluna", "colunas") : "",
+          r.removerLinhas > 0 ? contar(r.removerLinhas, "linha") : "",
+          r.removerColunas > 0 ? contar(r.removerColunas, "coluna") : "",
         ]
           .filter(Boolean)
           .join(" e ")}`
@@ -290,7 +284,7 @@ export default function DialogoEnvio({
     const semConfirmacao = finais.filter((item) => item === "sem_confirmacao").length;
     aoConcluir();
     if (enviados === finais.length) {
-      avisarSucesso(`${enviados} ${enviados === 1 ? "aba enviada" : "abas enviadas"}.`);
+      avisarSucesso(`${contar(enviados, "aba enviada", "abas enviadas")}.`);
       onAbrir(false);
       return;
     }
@@ -308,7 +302,8 @@ export default function DialogoEnvio({
   const detalhado = !todas && simulacao?.planos.length === 1 && plano && !plano.semEnvio;
   const nadaAEnviar = simulacao !== null && simulacao.planos.every((item) => item.semEnvio);
   const enviou = Object.keys(andamento).length > 0 && !enviando;
-  const periodo = de === ate ? diaCurto(de) : `${diaCurto(de)} a ${diaCurto(ate)}`;
+  const periodo =
+    de === ate ? rotuloDataCurta(de) : `${rotuloDataCurta(de)} a ${rotuloDataCurta(ate)}`;
   // As candidatas aparecem sempre na prévia detalhada; marcar exige o modo completo.
   const podeRemover = detalhado && !bloqueado;
   const colunasRemoviveis = plano?.candidatosRemocaoColunas ?? [];
@@ -784,7 +779,7 @@ export default function DialogoEnvio({
                   }
                   label={
                     <Typography variant="caption">
-                      {item.data ? diaCurto(item.data) : item.rotulo} ({item.letra})
+                      {item.data ? rotuloDataCurta(item.data) : item.rotulo} ({item.letra})
                     </Typography>
                   }
                 />

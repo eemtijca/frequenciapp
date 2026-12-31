@@ -1,4 +1,4 @@
-// Reúne janela ancorada, relógio, confirmação, calendário, abas e lista de dados em uma tela.
+// Reúne janela ancorada, relógio, confirmação, calendário, abas e linhas de cartão em uma tela.
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import CssBaseline from "@mui/material/CssBaseline";
@@ -9,6 +9,7 @@ import { SeletorPeriodo } from "../../../src/components/ui/seletor-periodo";
 import { Abas } from "../../../src/components/ui/mui/abas";
 import { Botao } from "../../../src/components/ui/mui/botao";
 import { DialogoConfirmacao } from "../../../src/components/ui/mui/dialogo-confirmacao";
+import { LinhaAtalho } from "../../../src/components/ui/mui/linha-atalho";
 import { ListaDados } from "../../../src/components/ui/mui/lista-dados";
 import { Popover } from "../../../src/components/ui/mui/popover";
 import { SeletorHorario } from "../../../src/components/ui/mui/seletor-horario";
@@ -58,6 +59,10 @@ function Cena() {
         onValor={setDia}
       />
       <Abas itens={ABAS} ativo={aba} onChange={setAba} rotuloAcessivel="Ações" />
+      <LinhaAtalho detalhe="1º ano A">1 desistente</LinhaAtalho>
+      <LinhaAtalho detalhe="1º ano B" onClick={() => undefined}>
+        2 pendências
+      </LinhaAtalho>
     </main>
   );
 }

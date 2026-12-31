@@ -44,7 +44,7 @@ test.describe("foco em componentes reais", () => {
     await abrirDiaSeResumo(page);
     const gatilho = page.locator("#dia-painel");
     await gatilho.click();
-    const calendario = page.getByRole("dialog", { name: /Dia do painel/ });
+    const calendario = page.getByRole("dialog", { name: "Escolher outro dia", exact: true });
     await expect(calendario).toBeVisible();
     expect(await indicadorDeFoco(page)).toBe(false);
 

@@ -45,11 +45,19 @@ const turma = {
   serieNome: "1º ano",
   horarios: [],
 };
+const aluno = {
+  id: "aluno",
+  nome: "Aluno teste",
+  turmaId: turma.id,
+  turmaOriginalId: turma.id,
+  ordem: 1,
+  ativo: true,
+};
 function GradeFixture() {
   const [mes, setMes] = useState("2026-11");
   return (
     <VistaGrade
-      alunos={[]}
+      alunos={[aluno]}
       frequencias={[]}
       resumo={null}
       mes={mes}
@@ -57,7 +65,8 @@ function GradeFixture() {
       hoje={data}
       aberto={false}
       versao={0}
-      origens={[]}
+      origens={[turma]}
+      podeEnviarParaPlanilha={false}
       onMes={setMes}
     />
   );
@@ -66,7 +75,18 @@ function MesFixture({ tela }: { tela: "por-aluno" | "resumo" | "historico" }) {
   const [mes, setMes] = useState("2026-11");
   const periodo = { mes, mesCorrente: "2026-11", onMes: setMes };
   const dados = { alunos: [], turmas: [], series: [], frequencias: [] };
-  if (tela === "por-aluno") return <PorAluno {...periodo} {...dados} saidas={[]} resumo={null} />;
+  if (tela === "por-aluno")
+    return (
+      <PorAluno
+        {...periodo}
+        alunos={[aluno]}
+        turmas={[turma]}
+        frequencias={[]}
+        saidas={[]}
+        resumo={null}
+        justificativas={[]}
+      />
+    );
   if (tela === "historico")
     return (
       <VistaHistorico
@@ -157,16 +177,7 @@ function ChamadaComMarcas({
         inicios.length > 0 ? { ...turma, horarios } : turma,
         ...(maisTurmas ? [{ ...turma, id: "turma-b", nome: "B", rotulo: "1º ano B" }] : []),
       ]}
-      alunos={[
-        {
-          id: "aluno",
-          nome: "Aluno teste",
-          turmaId: turma.id,
-          turmaOriginalId: turma.id,
-          ordem: 1,
-          ativo: true,
-        },
-      ]}
+      alunos={[aluno]}
       usuario={{
         id: "teste",
         nome: "Teste",
@@ -279,7 +290,6 @@ function PainelDiarioFixture() {
         series={[{ id: turma.serieId, nome: turma.serieNome, ordem: 1 }]}
         turmas={[turma]}
         frequencias={[]}
-        saidas={[]}
         configuracoes={CONFIGURACOES_PADRAO}
         podeOperar={!opcoes.has("consulta")}
         onRecarregar={vazio}
@@ -364,7 +374,6 @@ const telas = {
       mes="2026-11"
       series={[]}
       frequencias={[]}
-      saidas={[]}
       configuracoes={CONFIGURACOES_PADRAO}
       podeOperar
       onRecarregar={vazio}

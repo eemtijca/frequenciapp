@@ -1,7 +1,7 @@
 // Calendário letivo: feriados e período bloqueiam a chamada nova sem mexer no que já foi salvo.
 // A massa usa nomes próprios e datas livres, sem apagar registros preexistentes.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { diaLocal, diaSeguinte } from "@/domain/frequencia";
+import { diaLocal, diaSeguinte, rotuloDataCurta } from "@/domain/frequencia";
 import {
   abrirConfiguracoesDaGestao,
   acaoSalvarConfiguracoes,
@@ -223,7 +223,7 @@ test("cadastra feriado no ano escolhido, recarrega e remove somente após confir
   expect(dados.feriados.some((item) => item.dia === DIA_ANUAL)).toBe(false);
 });
 
-test("feriado deixa o Painel neutro e bloqueia Chamada e Parcial, inclusive no sábado", async ({
+test("o feriado bloqueia a Chamada e a Parcial e fica sem taxa no Painel, inclusive no sábado", async ({
   page,
 }) => {
   const feriados = [
@@ -276,15 +276,10 @@ test("feriado deixa o Painel neutro e bloqueia Chamada e Parcial, inclusive no s
   await expect(parcial.locator("#dia-chamada-parcial")).toBeEnabled();
 
   await trocarVisao(page, "Painel", "painel");
-  const painel = page.getByRole("region", { name: "Painel de frequência", exact: true });
-  await escolherDataNoPeriodo(page, "Dia do painel", diaUtil);
-  const resumo = painel.getByRole("group", { name: "Resumo do dia", exact: true });
-  await expect(resumo.getByText(`${PREFIXO} em dia útil`, { exact: true })).toBeVisible();
-  await expect(resumo.getByText(/\d+(?:,\d+)?%/)).toHaveCount(0);
-  const escola = painel.getByRole("article", { name: /: Toda a escola$/ });
-  await expect(escola.getByText(`${PREFIXO} em dia útil`, { exact: true })).toBeVisible();
-  await expect(escola.getByRole("progressbar")).toHaveCount(0);
-  await expect(escola.getByText(/\d+ turmas? pendentes?/)).toHaveCount(0);
+  await escolherDataNoPeriodo(page, "Escolher outro dia", diaUtil);
+  await expect(page.getByRole("group", { name: "Resumo do dia", exact: true })).toHaveText(
+    `Feriado: ${PREFIXO} em dia útil`,
+  );
 });
 
 test("o período definido na Gestão bloqueia a chamada nova sem cobrar pendência", async ({
@@ -308,22 +303,6 @@ test("o período definido na Gestão bloqueia a chamada nova sem cobrar pendênc
   };
   expect(configuracoes.periodosLetivos.some((item) => item.ano === Number(ano))).toBe(false);
   anoDoPeriodo = Number(ano);
-  // Segunda série com aluno e sem chamada no dia, para o filtro do Painel.
-  const semChamada = `${PREFIXO} sem chamada`;
-  await comBanco(async (cliente) => {
-    const serie = await cliente.query<{ id: string }>(
-      "insert into series (nome, ordem) values ($1, 93) returning id",
-      [semChamada],
-    );
-    const turma = await cliente.query<{ id: string }>(
-      "insert into turmas (serie_id, nome, criado_em) values ($1, 'C', '2020-01-01T12:00:00Z') returning id",
-      [serie.rows[0]?.id],
-    );
-    await cliente.query(
-      "insert into alunos (nome, turma_id, turma_original_id, ordem, ativo, criado_em) values ($1, $2, $2, 1, true, '2020-01-01T12:00:00Z')",
-      [`${PREFIXO} Aluna C`, turma.rows[0]?.id],
-    );
-  });
 
   // O período deixa o dia útil de fora: termina na véspera ou, em janeiro, começa depois.
   const emJaneiro = diaUtil.slice(5, 7) === "01";
@@ -350,16 +329,12 @@ test("o período definido na Gestão bloqueia a chamada nova sem cobrar pendênc
   await expect(barraDaChamada(secao).getByRole("button")).toHaveCount(0);
 
   await trocarVisao(page, "Painel", "painel");
-  const painel = page.getByRole("region", { name: "Painel de frequência", exact: true });
-  await escolherDataNoPeriodo(page, "Dia do painel", diaUtil);
-  await expect(painel.getByText(/\d+ turmas? pendentes?/)).toHaveCount(0);
-
-  // A série sem chamada não pode parecer uma série sem alunos.
-  await page.getByRole("combobox", { name: "Gráfico em exibição" }).click();
-  await page.getByRole("option", { name: semChamada, exact: true }).click();
-  const cobertura = painel.getByRole("group", { name: "Cobertura do dia", exact: true });
-  await expect(cobertura.getByText("Fora do período letivo", { exact: true })).toBeVisible();
-  await expect(cobertura.getByText("Sem alunos", { exact: true })).toHaveCount(0);
+  await escolherDataNoPeriodo(page, "Escolher outro dia", diaUtil);
+  const cartao = page.getByRole("region", { name: new RegExp(`, ${rotuloDataCurta(diaUtil)}$`) });
+  await expect(cartao).toContainText("1 de 1 turma");
+  await expect(cartao.getByRole("button")).toHaveAccessibleName(
+    new RegExp(`^Abrir a chamada de ${PREFIXO} A, salva às `),
+  );
 });
 
 test("recusa transformar chamada salva em feriado e preserva a frequência após erro e exclusão inexistente", async ({

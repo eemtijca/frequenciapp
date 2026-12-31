@@ -7,7 +7,8 @@ import VistaHistorico from "@/components/relatorios/historico/vista-historico";
 import { tema } from "@/theme/tema";
 import { alunos, frequencias, HOJE, MES, series, turmas } from "./ajustes-grade-historico-dados";
 
-const historico = new URLSearchParams(location.search).get("vista") === "historico";
+const parametros = new URLSearchParams(location.search);
+const historico = parametros.get("vista") === "historico";
 const raiz = document.getElementById("root");
 if (!raiz) throw new Error("Elemento raiz ausente");
 createRoot(raiz).render(
@@ -41,7 +42,7 @@ createRoot(raiz).render(
           }}
           mes={MES}
           mesCorrente={MES}
-          hoje={HOJE}
+          hoje={parametros.get("hoje") ?? HOJE}
           aberto
           versao={0}
           onMes={() => {}}

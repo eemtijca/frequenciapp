@@ -229,6 +229,7 @@ Regras:
 | `SecaoConteudo`      | assunto com título, descrição, ações e conteúdo                |
 | `GradeCartoes`       | grade de 12 colunas para indicadores e gráficos                |
 | `Cartao`             | superfície de 16 px de raio; `CartaoCabecalho` é a faixa dele  |
+| `LinhaAtalho`        | linha inteira que leva a outra tela, com seta                  |
 | `ListaDados`         | pares de rótulo e valor em janelas e resumos                   |
 | `FaixaBlocos`        | escolha entre poucos blocos, como os dias da semana            |
 | `BarraMarcas`        | proporção de presenças, faltas e faltas justificadas           |
@@ -248,7 +249,7 @@ Regras de composição:
 - Formulários usam `FormularioPadrao`. Nenhuma tela monta grid de formulário próprio.
 - Tabelas usam `TabelaPadrao`.
 - Janelas usam `Dialogo` e `DialogoConfirmacao`. Nenhuma tela monta a própria.
-- Texto só para leitores de tela usa `somenteLeitor`; uma barra fixa alinha com o conteúdo por `faixaDoConteudo`.
+- Texto só para leitores de tela usa `somenteLeitor`; o realce sob o ponteiro em linhas usa `veuDoPonteiro`; uma barra fixa alinha com o conteúdo por `faixaDoConteudo`.
 - Listas vazias usam `EstadoVazio`.
 
 ## Padrões por tela
@@ -264,11 +265,11 @@ Regras de composição:
 
 ### Painel
 
-- Cabeçalho Resumo da escola, com descrição, data, setas, Hoje e Atualizar tela.
-- Cartões separados de Infrequência e Cobertura do dia, com selo de estado; cartão âmbar de Pendências na Seduc quando há registros parciais aguardando envio no dia, ligando para a Chamada Parcial.
-- Um cartão de gráfico por vez, com seletor de gráfico e botões Anterior e Próximo.
-- Ordem dos gráficos: Escola, séries, Personalizado e Desistentes.
-- Gráficos em MUI X, com legenda e descrição acessível.
+- Ordem: dia de hoje, cartão Chamada de hoje, Pendências, A semana, desistentes e Infrequência por período. A partir de 1024 px, Pendências e desistentes ficam na coluna da direita.
+- Chamada de hoje tem o número de turmas que faltam, um anel com as salvas sobre o total e uma `LinhaAtalho` para a próxima turma sem chamada.
+- A semana alterna entre Dia e Semana no mesmo trilho das abas. Dia mostra a infrequência e uma linha por turma, com o selo do nível. Semana mostra uma tabela de turmas por dias, com o tracejado de chamada pendente e o destaque de quem passou do esperado.
+- Pendências só aparece com registros por enviar à Seduc. Desistentes só aparece quando há algum.
+- Infrequência por período fica recolhida e só consulta o servidor em Gerar gráfico.
 - Estados de carregamento, erro, feriado e sem dados.
 - Atualização automática a cada minuto e ao voltar para a aba, sem tentar sem rede.
 
@@ -321,11 +322,11 @@ Regras de composição:
 - Os quatro indicadores do Resumo compartilham um cartão, com destaque tipográfico para a taxa de infrequência. Comparação vem antes da evolução no painel estreito. No painel largo, ficam lado a lado, com mais largura para o gráfico e a tabela diária.
 - Ver dados diários mantém o controle nativo de expansão, com foco visível. A tabela distingue taxa zero de dia sem registro e, quando necessário, rola localmente com cabeçalho semântico e coluna Dia fixa.
 - O ranking do Resumo mantém os critérios de faltas, faltas sem justificativa e faltas justificadas, com estado pressionado e área de toque de 48 px nas opções e no botão de expansão.
-- Grade com P, F, FJ e S, primeira coluna fixa, total e exportação CSV. Abaixo de 640 px, o valor fechado do seletor de turma ocupa uma linha, com espaço reservado para o indicador e reticências só quando necessárias. O nome e a contagem completos continuam na descrição acessível e nas opções do menu, que podem ocupar mais de uma linha.
+- A Grade mostra P, F, FJ e S em uma coluna por dia com chamada, com os totais do período e o Histórico no fim. Fim de semana e feriado sem chamada não ocupam coluna. O botão Exportar reúne as quatro saídas em uma janela, cada uma com nome e descrição.
+- Tocar no aluno, na Grade e em Por aluno, abre a mesma janela, com o calendário do mês e as ocorrências.
 - A tabela da Grade acompanha a largura do conteúdo: o espaço livre fica fora da tabela, sem alargar Aluno nem Total. Só a coluna Aluno fica fixa na horizontal. Quando a tabela excede a largura disponível, a região de rolagem aceita arraste pelo conteúdo com o botão principal do mouse. O gesto pode inverter no próprio limite e termina ao soltar o botão principal, mesmo fora da tabela. Tab seguido das setas, a barra de rolagem e o toque continuam disponíveis.
 - No Histórico, o agrupador de séries não tem sombra atrás dos botões. Cada opção mantém seu próprio contorno e estado de seleção.
-- Em Por aluno, mês e busca dividem a linha quando há espaço útil. Os comandos de expansão por série e turma ficam juntos e separados de Emitir relatório, que mantém o aviso de preparação.
-- Os cabeçalhos distinguem série, turma e aluno por peso e superfície. Nomes e rótulos de turma e origem quebram sem perder o trecho distintivo; em linhas estreitas, os contadores do aluno passam para baixo, à direita. O foco das linhas fica dentro do cartão para não ser recortado.
+- Por aluno mostra uma turma por vez, com turma, mês e busca acima da lista. Cada linha traz o nome e, com ocorrência no mês, os totais. Nomes quebram sem corte e o foco fica dentro do cartão para não ser recortado.
 - O relatório de saídas e entradas tem período independente do mês das outras seções. Período e agrupamento são dois grupos com alvos de 48 px; ocupam a mesma faixa quando há espaço e se empilham quando não há. Os totais de saídas e entradas compartilham uma faixa, com rótulos ao lado dos valores.
 - Gráficos em MUI X e tabelas com cabeçalho de 40 px e linha-base de 52 px.
 

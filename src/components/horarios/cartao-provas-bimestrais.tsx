@@ -9,7 +9,8 @@ import {
   proximasProvasDaTurma,
   type ProvaBimestral,
 } from "@/domain/provas-bimestrais";
-import { Cartao, CartaoCabecalho, CartaoTitulo } from "@/components/ui/mui/cartao";
+import { comMaiuscula } from "@/domain/texto";
+import { Cartao, CartaoCabecalho } from "@/components/ui/mui/cartao";
 import { Selo } from "@/components/ui/mui/selo";
 import { Simbolo } from "../ui/mui/simbolo";
 
@@ -18,11 +19,6 @@ interface Props {
   turmaId: string | undefined;
   turmaRotulo: string;
   diaCorrente: string;
-}
-
-function rotuloDoDia(dia: string): string {
-  const nome = rotuloDiaSemana(dia);
-  return `${nome.charAt(0).toUpperCase()}${nome.slice(1)}, ${rotuloDataCurta(dia)}`;
 }
 
 /** Some quando a turma não tem prova de hoje em diante. */
@@ -36,31 +32,14 @@ export default function CartaoProvasBimestrais({
   if (dias.length === 0) return null;
 
   return (
-    <Cartao
-      component="section"
-      aria-label={`Provas bimestrais de ${turmaRotulo}`}
-      sx={{ padding: 0, overflow: "hidden" }}
-    >
-      <CartaoCabecalho
-        sx={{
-          justifyContent: "flex-start",
-          mb: 0,
-          px: 2,
-          py: 1,
-          backgroundColor: "action.hover",
-          borderBottom: 1,
-          borderColor: "divider",
-        }}
-      >
-        <Simbolo nome="event_note" tamanho={18} />
-        <CartaoTitulo>Provas bimestrais</CartaoTitulo>
-      </CartaoCabecalho>
+    <Cartao component="section" aria-label={`Provas bimestrais de ${turmaRotulo}`} sx={{ p: 0 }}>
+      <CartaoCabecalho titulo="Provas bimestrais" />
       <List disablePadding>
         {dias.map((grupo, indice) => (
           <ListItem
             key={grupo.dia}
             divider={indice < dias.length - 1}
-            sx={{ display: "block", px: 2, py: 1 }}
+            sx={{ display: "block", px: "var(--cartao-padding)", py: 1 }}
           >
             <Stack
               direction="row"
@@ -69,7 +48,7 @@ export default function CartaoProvasBimestrais({
               sx={{ alignItems: "center", flexWrap: "wrap" }}
             >
               <Typography component="h3" variant="subtitle2">
-                {rotuloDoDia(grupo.dia)}
+                {comMaiuscula(rotuloDiaSemana(grupo.dia))}, {rotuloDataCurta(grupo.dia)}
               </Typography>
               {grupo.dia === diaCorrente ? <Selo rotulo="hoje" tom="sucesso" /> : null}
             </Stack>

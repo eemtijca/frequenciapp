@@ -1,11 +1,12 @@
-// Confere o download adiado do MUI X, a montagem por visibilidade e a contenção de falhas.
+// Confere o download adiado do MUI X, a montagem sem observação de visibilidade e a contenção de falhas.
 import { expect, test, type Page } from "@playwright/test";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
-import { diaDeChamada } from "../helpers/dia";
+import { diaDeChamada, hojeEDomingo } from "../helpers/dia";
 import {
-  abrirDiaSeResumo,
+  abrirInfrequenciaPorPeriodo,
   aguardarHidratacao,
-  rolarAteGrafico,
+  barraDaChamada,
+  escolherDataNoPeriodo,
   trocarVisao,
 } from "../helpers/pagina";
 
@@ -17,10 +18,9 @@ test.beforeAll(async () => {
       "select id from turmas where serie_id in (select id from series where nome='E2E Ano')",
     );
     const turmaId = turma.rows[0]?.id;
-    const hoje = diaDeChamada();
     const chamada = await cliente.query<{ id: string }>(
       "insert into frequencias (turma_id,dia,atualizado_em) values ($1,$2,now()) returning id",
-      [turmaId, hoje],
+      [turmaId, diaDeChamada()],
     );
     const id = chamada.rows[0]?.id;
     await cliente.query(
@@ -35,6 +35,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(limparMassaE2E);
 
+/** Junta os arquivos baixados com a biblioteca de gráficos e, se pedido, recusa cada um. */
 async function medirBiblioteca(page: Page, recusar = false) {
   const arquivos = new Set<string>();
   await page.route(/\/_next\/static\/chunks\/.*\.js(?:\?|$)/, async (rota) => {
@@ -52,30 +53,39 @@ async function medirBiblioteca(page: Page, recusar = false) {
   return arquivos;
 }
 
-test("baixa a biblioteca após abrir o painel e monta só o cartão em exibição", async ({ page }) => {
+/** Gera o gráfico do período com a chamada da massa, que tem uma falta. */
+async function gerarGrafico(page: Page) {
+  const quadro = await abrirInfrequenciaPorPeriodo(page);
+  // No domingo, dia 1º, a última chamada é do mês anterior.
+  await escolherDataNoPeriodo(page, "Data inicial do gráfico", diaDeChamada());
+  await quadro.getByRole("button", { name: "Gerar gráfico", exact: true }).click();
+  await quadro.locator("[data-grafico-sob-demanda]").scrollIntoViewIfNeeded();
+  return quadro;
+}
+
+test("baixa a biblioteca só quando um gráfico é pedido e a reaproveita depois", async ({
+  page,
+}) => {
   const arquivos = await medirBiblioteca(page);
-  await page.goto("/?visao=chamada");
+  await page.goto("/");
   await aguardarHidratacao(page);
-  await page.waitForLoadState("networkidle");
-  // No domingo a Chamada abre no resumo e monta a rosca; o dia continua sem gráfico.
-  if (arquivos.size > 0) await abrirDiaSeResumo(page);
   await trocarVisao(page, "Painel", "painel");
-  const escola = page.getByRole("article", { name: /: Toda a escola$/ });
-  await escola.scrollIntoViewIfNeeded();
-  await expect(escola.locator(".MuiChartsSurface-root")).toHaveCount(1);
-  expect(arquivos.size).toBeGreaterThan(0);
-  const serie = page.getByRole("article", { name: /: E2E Ano$/, includeHidden: true });
-  // Só o cartão em exibição monta; os demais esperam a seleção no seletor.
-  await expect(serie.locator(".MuiChartsSurface-root")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Painel de frequência" })).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  await page.waitForLoadState("networkidle");
+  // No domingo, o resumo da semana já monta os próprios gráficos.
+  if (!hojeEDomingo()) expect([...arquivos]).toEqual([]);
+  const quadro = await gerarGrafico(page);
+  await expect(quadro.locator(".MuiChartsSurface-root")).toHaveCount(1);
   const baixados = arquivos.size;
-  await rolarAteGrafico(page, "E2E Ano");
-  await expect(serie.locator(".MuiChartsSurface-root")).toHaveCount(1);
-  await rolarAteGrafico(page, "Toda a escola");
-  await expect(escola.locator(".MuiChartsSurface-root")).toHaveCount(1);
-  expect(arquivos.size).toBe(baixados);
+  expect(baixados).toBeGreaterThan(0);
+
   await trocarVisao(page, "Chamada", "chamada");
   await trocarVisao(page, "Painel", "painel");
-  await expect(escola.locator(".MuiChartsSurface-root")).toHaveCount(1);
+  await expect(quadro.locator(".MuiChartsSurface-root")).toHaveCount(1);
+  expect(arquivos.size).toBe(baixados);
 });
 
 test("continua exibindo gráficos quando a observação de visibilidade não está disponível", async ({
@@ -86,22 +96,21 @@ test("continua exibindo gráficos quando a observação de visibilidade não est
   });
   await page.goto("/");
   await aguardarHidratacao(page);
-  await abrirDiaSeResumo(page);
-  const escola = page.getByRole("article", { name: /: Toda a escola$/ });
-  await expect(escola.locator(".MuiChartsSurface-root")).toHaveCount(1);
+  await trocarVisao(page, "Painel", "painel");
+  const quadro = await gerarGrafico(page);
+  await expect(quadro.locator(".MuiChartsSurface-root")).toHaveCount(1);
 });
 
 test("isola uma falha no download do gráfico sem bloquear a chamada", async ({ page }) => {
   const arquivos = await medirBiblioteca(page, true);
-  // Horários não monta gráficos, então a falha medida é a do Painel.
-  await page.goto("/?visao=horarios");
+  await page.goto("/");
   await aguardarHidratacao(page);
-  expect(arquivos.size).toBe(0);
   await trocarVisao(page, "Painel", "painel");
-  const escola = page.getByRole("article", { name: /: Toda a escola$/ });
-  await escola.scrollIntoViewIfNeeded();
-  await expect(escola.getByRole("alert")).toContainText("Não foi possível carregar o gráfico");
+  const quadro = await gerarGrafico(page);
+  await expect(quadro.getByRole("alert")).toContainText("Não foi possível carregar o gráfico");
   expect(arquivos.size).toBeGreaterThan(0);
   await trocarVisao(page, "Chamada", "chamada");
-  await expect(page.getByRole("button", { name: "Resumo", exact: true })).toBeVisible();
+  await expect(
+    barraDaChamada(page.getByRole("region", { name: "Fazer chamada", exact: true })),
+  ).toBeVisible();
 });

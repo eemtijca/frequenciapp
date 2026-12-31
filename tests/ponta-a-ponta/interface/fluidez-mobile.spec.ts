@@ -2,14 +2,18 @@
 import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { nomeDoMes, rotuloMes } from "@/domain/frequencia";
+import { mesSeguinte, rotuloData } from "@/domain/frequencia";
 import { escolherAcaoAluno, gatilhoAcoesAluno } from "../../helpers/acoes-aluno";
 import { comBanco } from "../helpers/banco";
+import { escolherMesNoPeriodo } from "../helpers/calendario";
+import { diaCorrente } from "../helpers/dia";
 import { diasEscolaresDaFixture } from "../helpers/dias-escolares-fixture";
 import {
   selecionarRelatorio,
   abrirDiaSeResumo,
   aguardarHidratacao,
+  escolherDataNoPeriodo,
+  escolherTurmaNaGrade,
   trocarVisao,
 } from "../helpers/pagina";
 
@@ -107,6 +111,11 @@ async function abrirGestaoAlunos(page: Page): Promise<Locator> {
   await trocarVisao(page, "Gestão", "gestao");
   await selecionarCadastroGestao(page, "Alunos");
   return page.getByRole("region", { name: "Gestão da escola", exact: true });
+}
+
+async function escolherTurmaNoRelatorio(page: Page, relatorio: Locator, turma: string) {
+  await relatorio.getByRole("combobox", { name: "Turma do relatório", exact: true }).click();
+  await page.getByRole("option", { name: turma, exact: true }).click();
 }
 
 async function aguardarQuadros(page: Page): Promise<void> {
@@ -244,105 +253,37 @@ test("selecionar todos respeita a busca e a edição usa os dados atuais da linh
   await reaberto.getByRole("button", { name: "Cancelar", exact: true }).click();
 });
 
-test("a busca e o grupo da turma preservam os totais e o detalhe do aluno", async ({ page }) => {
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  await selecionarRelatorio(page, "Por aluno");
-  const relatorio = page.getByRole("region", {
-    name: "Relatório por aluno",
-    exact: true,
-  });
-  const seletorMes = relatorio.getByRole("button", { name: /^Mês do relatório:/ });
-  await seletorMes.click();
-  const calendario = page.getByRole("dialog", { name: "Mês do relatório", exact: true });
-  const meses = calendario.getByRole("group", { name: /^Meses de \d{4}$/ });
-  const anoAlvo = Number(mesFixture.slice(0, 4));
-  const nome = (await meses.getAttribute("aria-label")) ?? "";
-  const anoAtual = Number(/^Meses de (\d{4})$/.exec(nome)?.[1]);
-  if (!anoAtual) throw new Error("Ano do seletor de mês não encontrado.");
-  const direcao = Math.sign(anoAlvo - anoAtual);
-  for (let passo = 1; passo <= Math.abs(anoAlvo - anoAtual); passo++) {
-    await calendario
-      .getByRole("button", {
-        name: direcao < 0 ? "Ano anterior" : "Ano seguinte",
-        exact: true,
-      })
-      .click();
-    await expect(meses).toHaveAttribute("aria-label", `Meses de ${anoAtual + direcao * passo}`);
-  }
-  await meses.getByRole("button", { name: nomeDoMes(mesFixture), exact: true }).click();
-  await expect(seletorMes).toHaveAttribute(
-    "aria-label",
-    `Mês do relatório: ${rotuloMes(mesFixture)}`,
-  );
-  const grupo = relatorio.getByRole("region", { name: turmaA, exact: true });
-  const linhas = grupo.getByRole("listitem");
-  await expect(linhas).toHaveCount(3);
-  await expect(linhas.first()).toContainText(alvaro);
-  const busca = relatorio.getByRole("searchbox", {
-    name: "Buscar aluno",
-    exact: true,
-  });
-  await busca.pressSequentially("alvaro");
-  await expect(busca).toBeFocused();
-  await expect(linhas).toHaveCount(1);
-  const aluno = linhas.first().getByRole("button");
-  await expect(aluno.getByRole("img", { name: "1 falta", exact: true })).toBeVisible();
-  await expect(aluno.getByRole("img", { name: "1 falta justificada", exact: true })).toBeVisible();
-  await aluno.click();
-  await expect(aluno).toHaveAttribute("aria-expanded", "true");
-  const rotuloDia = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
-  await expect(
-    linhas.first().getByText(`${rotuloDia(diasFixture[0])}F`, { exact: true }),
-  ).toBeVisible();
-  await expect(
-    linhas.first().getByText(`${rotuloDia(diasFixture[1])}FJ`, { exact: true }),
-  ).toBeVisible();
-  await relatorio.getByRole("button", { name: "Limpar busca", exact: true }).click();
-  await expect(linhas).toHaveCount(3);
-  await expect(linhas.first()).toContainText(alvaro);
-  await expect(linhas.first().getByRole("button")).toHaveAttribute("aria-expanded", "true");
-  await expect(grupo).toBeVisible();
-  await expect(aluno.getByRole("img", { name: "1 falta", exact: true })).toBeVisible();
-});
-
-test("os grupos de série e turma recolhem a lista, a busca reabre e Emitir relatório avisa", async ({
+test("Por aluno: a busca conserva o número da Chamada, os totais e o detalhe do mês", async ({
   page,
 }) => {
   await page.goto("/");
   await aguardarHidratacao(page);
-  await selecionarRelatorio(page, "Por aluno");
-  const relatorio = page.getByRole("region", { name: "Relatório por aluno", exact: true });
-  const grupoSerie = relatorio.getByRole("region", { name: serie, exact: true });
-  const grupoA = relatorio.getByRole("region", { name: turmaA, exact: true });
-  const cabecalhoA = grupoA.getByRole("button").first();
-  await expect(grupoA.getByRole("listitem")).toHaveCount(3);
-  await expect(cabecalhoA).toHaveAttribute("aria-expanded", "true");
-
-  await cabecalhoA.click();
-  await expect(cabecalhoA).toHaveAttribute("aria-expanded", "false");
-  await expect(grupoA.getByRole("listitem")).toHaveCount(0);
-  await cabecalhoA.click();
-  await expect(grupoA.getByRole("listitem")).toHaveCount(3);
-
-  await relatorio.getByRole("button", { name: "Recolher todas as turmas", exact: true }).click();
-  await expect(grupoA.getByRole("listitem")).toHaveCount(0);
-  await expect(grupoSerie.getByRole("button").first()).toHaveAttribute("aria-expanded", "true");
-  await relatorio.getByRole("button", { name: "Recolher todas as séries", exact: true }).click();
-  await expect(grupoA).toHaveCount(0);
-  await relatorio.getByRole("button", { name: "Expandir todas as turmas", exact: true }).click();
-  await expect(grupoA.getByRole("listitem")).toHaveCount(3);
-
-  await relatorio.getByRole("button", { name: "Recolher todas as turmas", exact: true }).click();
+  const relatorio = await selecionarRelatorio(page, "Por aluno");
+  await escolherMesNoPeriodo(page, relatorio, "Mês do relatório", mesFixture);
+  await escolherTurmaNoRelatorio(page, relatorio, turmaA);
+  const linhas = relatorio.getByRole("listitem");
+  await expect(linhas).toHaveText([
+    `01${bruna}Sem faltas no mês`,
+    `02${caio}Sem faltas no mês`,
+    `03${alvaro}No mês: 1 F, 1 FJ`,
+  ]);
   const busca = relatorio.getByRole("searchbox", { name: "Buscar aluno", exact: true });
-  await busca.fill("alvaro");
-  await expect(grupoA.getByRole("listitem")).toHaveCount(1);
-  await expect(relatorio.getByRole("button", { name: /todas as turmas/ })).toBeDisabled();
+  await busca.pressSequentially("fluidez alvaro");
+  await expect(busca).toBeFocused();
+  await expect(linhas).toHaveText([`03${alvaro}${turmaA}. No mês: 1 F, 1 FJ`]);
+  const aluno = linhas.getByRole("button");
+  await aluno.click();
+  const detalhe = page.getByRole("dialog", { name: alvaro, exact: true });
+  await expect(detalhe).toHaveAccessibleDescription(`${turmaA}, número 3`);
+  const dia = (iso: string) => new RegExp(`, ${Number(iso.slice(8))}(?!\\d)`);
+  const faltas = detalhe.getByRole("list", { name: "Faltas", exact: true }).getByRole("listitem");
+  await expect(faltas).toHaveCount(2);
+  await expect(faltas.filter({ hasText: "Sem justificativa" })).toHaveText(dia(diasFixture[0]));
+  await expect(faltas.filter({ hasNotText: "Sem justificativa" })).toHaveText(dia(diasFixture[1]));
+  await detalhe.getByRole("button", { name: "Fechar", exact: true }).click();
+  await expect(aluno).toBeFocused();
   await relatorio.getByRole("button", { name: "Limpar busca", exact: true }).click();
-  await expect(grupoA.getByRole("listitem")).toHaveCount(0);
-
-  await relatorio.getByRole("button", { name: "Emitir relatório", exact: true }).click();
-  await expect(page.getByText("Emissão de relatório em preparação", { exact: true })).toBeVisible();
+  await expect(linhas).toHaveCount(3);
 });
 
 test("a grade suspende a consulta fora da aba e a retoma conservando turma, período e busca", async ({
@@ -360,34 +301,27 @@ test("a grade suspende a consulta fora da aba e a retoma conservando turma, per�
   });
   await page.goto("/");
   await aguardarHidratacao(page);
-  await selecionarRelatorio(page, "Grade");
-  const grade = page.getByRole("region", {
-    name: "Grade de frequência",
-    exact: true,
-  });
-  const seletorTurma = grade.getByRole("combobox", {
-    name: "Turma de origem da grade",
-    exact: true,
-  });
-  await seletorTurma.click();
-  await page.getByRole("option", { name: new RegExp(`^${turmaA} \\(`) }).click();
+  const grade = await selecionarRelatorio(page, "Grade");
+  await escolherTurmaNaGrade(page, new RegExp(`^${turmaA}$`));
   await grade.getByRole("searchbox", { name: "Buscar aluno", exact: true }).fill("alvaro");
   await grade.getByRole("combobox", { name: "Período da consulta", exact: true }).click();
-  const primeira = page.waitForResponse((resposta) => consultaDeUmDia(resposta.url()));
+  const [diaComChamada] = diasFixture;
+  const primeira = page.waitForResponse(
+    (resposta) => consultaDeUmDia(resposta.url()) && resposta.url().includes(diaComChamada),
+  );
   await page.getByRole("option", { name: "Um dia", exact: true }).click();
+  // Hoje pode ser fim de semana, sem coluna na tabela.
+  await escolherDataNoPeriodo(page, "Data", diaComChamada);
   await (await primeira).finished();
   const antes = consultas.length;
 
-  await selecionarRelatorio(page, "Histórico");
-  const historico = page.getByRole("region", {
-    name: "Histórico de frequências",
-    exact: true,
-  });
+  const historico = await selecionarRelatorio(page, "Histórico");
   const mensal = page.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
     return url.pathname === "/api/frequencias" && url.searchParams.has("mes");
   });
-  await historico.getByRole("button", { name: "Mês anterior", exact: true }).click();
+  const mesAnterior = mesSeguinte(diaCorrente().slice(0, 7), -1);
+  await escolherMesNoPeriodo(page, historico, "Mês do histórico", mesAnterior);
   await (await mensal).finished();
   await aguardarQuadros(page);
   expect(consultas).toHaveLength(antes);
@@ -401,7 +335,12 @@ test("a grade suspende a consulta fora da aba e a retoma conservando turma, per�
   await expect(
     grade.getByRole("combobox", { name: "Período da consulta", exact: true }),
   ).toContainText("Um dia");
-  await expect(seletorTurma).toContainText(turmaA);
+  await expect(grade.getByRole("button", { name: /^Data: / })).toHaveAccessibleName(
+    new RegExp(rotuloData(diaComChamada)),
+  );
+  await expect(
+    grade.getByRole("combobox", { name: "Turma de origem da grade", exact: true }),
+  ).toContainText(turmaA);
   await expect(grade.getByRole("row").filter({ hasText: alvaro })).toHaveCount(1);
   const aposAba = consultas.length;
   await trocarVisao(page, "Horários", "horarios");
@@ -486,10 +425,9 @@ test("buscar e percorrer horários com teclado rola apenas o painel de opções"
 test("preserva a rolagem ao trocar de visão", async ({ page }) => {
   await page.goto("/");
   await aguardarHidratacao(page);
-  await selecionarRelatorio(page, "Por aluno");
-  await expect(
-    page.getByRole("region", { name: "Relatório por aluno", exact: true }),
-  ).toBeVisible();
+  const relatorio = await selecionarRelatorio(page, "Por aluno");
+  await escolherTurmaNoRelatorio(page, relatorio, `${serie} B`);
+  await expect(relatorio.getByRole("listitem")).toHaveCount(32);
 
   const painel = painelDaTela(page);
   await painel.evaluate((elemento) => {

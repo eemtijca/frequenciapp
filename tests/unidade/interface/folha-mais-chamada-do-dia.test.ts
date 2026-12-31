@@ -1,8 +1,7 @@
-// Cobertura de hoje na folha Mais entre leituras de meses diferentes.
+// Cobertura de hoje na folha Mais, com e sem a leitura do mês corrente.
 import { describe, expect, it } from "vitest";
 import {
   construirContextoFolhaMais,
-  manterLeituraDoMesCorrente,
   type EntradaContextoFolhaMais,
 } from "@/components/layout/contexto-folha-mais";
 import type { Frequencia } from "@/domain/frequencia";
@@ -60,22 +59,6 @@ describe("Chamada de hoje na folha Mais", () => {
       tipo: "chamada-hoje",
       texto: "0 de 2 turmas já chamadas hoje",
     });
-  });
-
-  it("preserva o indicador de hoje ao consultar outro mês", () => {
-    const corrente = manterLeituraDoMesCorrente(null, "2026-12", {
-      mes: "2026-12",
-      frequencias: [chamada(hoje)],
-    });
-    const anterior = { mes: "2026-11", frequencias: [chamada("2026-11-15")] };
-    const depois = manterLeituraDoMesCorrente(corrente, "2026-12", anterior);
-    expect(cartao(depois?.frequencias ?? null)).toMatchObject({
-      tipo: "chamada-hoje",
-      texto: "1 de 2 turmas já chamadas hoje",
-    });
-    expect(
-      cartao(manterLeituraDoMesCorrente(null, "2026-12", anterior)?.frequencias ?? null),
-    ).toBeNull();
   });
 
   it("usa apenas os registros do dia no mês atual e aponta para a turma pendente", () => {

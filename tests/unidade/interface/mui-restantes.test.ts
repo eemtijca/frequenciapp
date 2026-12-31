@@ -1,4 +1,4 @@
-// Primitivas restantes da Fase 2: busca, atualização, carrossel e opções.
+// Primitivas restantes da Fase 2: busca, atualização, opções e rodapé.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, type ReactNode } from "react";
@@ -10,20 +10,10 @@ import { tema } from "@/theme/tema";
 import { ProvedorAtualizacao } from "@/components/atualizacao/contexto-atualizacao";
 import { BarraBusca, type BarraBuscaProps } from "@/components/ui/mui/barra-busca";
 import { BotaoAtualizar, type BotaoAtualizarProps } from "@/components/ui/mui/botao-atualizar";
-import {
-  CarrosselCartoes,
-  type CarrosselCartoesProps,
-  type ItemCarrossel,
-} from "@/components/ui/mui/carrossel-cartoes";
 import { GrupoOpcoes, type GrupoOpcoesProps } from "@/components/ui/mui/grupo-opcoes";
 
 const DIRETORIO = path.resolve(process.cwd(), "src/components/ui/mui");
-const ARQUIVOS = [
-  "barra-busca.tsx",
-  "botao-atualizar.tsx",
-  "carrossel-cartoes.tsx",
-  "grupo-opcoes.tsx",
-] as const;
+const ARQUIVOS = ["barra-busca.tsx", "botao-atualizar.tsx", "grupo-opcoes.tsx"] as const;
 
 type ValorGrupo = "presente" | "falta" | "justificada";
 
@@ -59,19 +49,9 @@ function renderizarAtualizar(props: BotaoAtualizarProps): string {
   return renderizar(createElement(BotaoAtualizar, props));
 }
 
-function renderizarCarrossel(props: CarrosselCartoesProps): string {
-  return renderizar(createElement(CarrosselCartoes, props));
-}
-
 function renderizarGrupo(props: GrupoOpcoesProps<ValorGrupo>): string {
   return renderizar(createElement(GrupoOpcoes<ValorGrupo>, props));
 }
-
-const ITENS: ItemCarrossel[] = [
-  { id: "primeiro", rotulo: "Primeiro", render: () => createElement("p", null, "Cartão um") },
-  { id: "segundo", rotulo: "Segundo", render: () => createElement("p", null, "Cartão dois") },
-  { id: "terceiro", rotulo: "Terceiro", render: () => createElement("p", null, "Cartão três") },
-];
 
 const OPCOES: GrupoOpcoesProps<ValorGrupo>["opcoes"] = [
   { valor: "presente", rotulo: "Presente" },
@@ -183,66 +163,6 @@ describe("BotaoAtualizar", () => {
     expect(estilo).toContain("height:max(100%, 48px)");
     expect(texto).toContain("Tooltip");
     expect(texto).toContain("Atualização indisponível nesta tela");
-  });
-});
-
-describe("CarrosselCartoes", () => {
-  it("monta o cartão ativo e os visitados, sem montar os demais", () => {
-    const html = renderizarCarrossel({
-      itens: ITENS,
-      valor: "segundo",
-      visitados: ["primeiro", "segundo"],
-      onValor: () => {},
-      rotuloAcessivel: "Cartões de gráficos",
-    });
-
-    expect(html).toContain('role="group"');
-    expect(html).toContain('aria-roledescription="carrossel"');
-    expect(html).toContain('aria-label="Cartões de gráficos"');
-    expect(html).toContain('data-cartao="primeiro"');
-    expect(html).toContain('data-ativo="false"');
-    expect(html).toContain('data-cartao="segundo"');
-    expect(html).toContain('data-ativo="true"');
-    expect(html).not.toContain('data-cartao="terceiro"');
-    expect(html).toContain('aria-label="1 de 3: Primeiro"');
-    expect(html).toContain('aria-label="2 de 3: Segundo"');
-    expect(html).toContain("2 de 3");
-    expect(html).toContain("Segundo");
-    expect(html).toContain("Cartão um");
-    expect(html).toContain("Cartão dois");
-    expect(html).not.toContain("Cartão três");
-  });
-
-  it("marca o cartão ativo como ocupado e oferece o conteúdo complementar", () => {
-    const html = renderizarCarrossel({
-      itens: ITENS,
-      valor: "primeiro",
-      visitados: ["primeiro"],
-      onValor: () => {},
-      rotuloAcessivel: "Cartões de gráficos",
-      ocupado: true,
-      children: (ativo, indice) => createElement("span", null, `${indice + 1}: ${ativo.rotulo}`),
-    });
-
-    expect(html).toContain('aria-busy="true"');
-    expect(html).toContain('aria-current="true"');
-    expect(html).toContain("1: Primeiro");
-  });
-
-  it("usa trilho com scroll snap, teclado e área de rolagem contida", () => {
-    const texto = fonte("carrossel-cartoes.tsx");
-    expect(texto).toContain("scrollSnapType");
-    expect(texto).toContain("scrollSnapAlign");
-    expect(texto).toContain("overflowX");
-    expect(texto).toContain("useAnimacoesDaInterface");
-    expect(texto).not.toContain("prefers-reduced-motion");
-    expect(texto).toContain("ArrowLeft");
-    expect(texto).toContain("ArrowRight");
-    expect(texto).toContain("Home");
-    expect(texto).toContain("End");
-    expect(texto).toContain("data-cartao");
-    expect(texto).toContain("data-ativo");
-    expect(texto).not.toMatch(/swiper|embla|slick|keen-slider/i);
   });
 });
 

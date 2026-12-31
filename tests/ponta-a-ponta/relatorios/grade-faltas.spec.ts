@@ -1,114 +1,118 @@
-// Grade no navegador: proporção, detalhe e PDF protegido da turma de origem.
-import { readFile } from "node:fs/promises";
-import { expect, test, type Download, type Page } from "@playwright/test";
-import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js";
-import type { Horario, Turma } from "@/domain/frequencia";
+// Grade no navegador: proporção de aulas, detalhe do aluno e os PDFs que saem do retrato.
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Turma } from "@/domain/frequencia";
 import type { RetratoGrade } from "@/domain/relatorio-grade";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
+import { escolherMesNoPeriodo } from "../helpers/calendario";
 import { diaCorrente, diaDeChamada } from "../helpers/dia";
-import { aguardarHidratacao, selecionarRelatorio } from "../helpers/pagina";
+import {
+  baixarZipProtegido,
+  continuarExportacao,
+  escolherSaidaDaGrade,
+  exportarDaGrade,
+  lerZipProtegido,
+} from "../helpers/downloads";
+import { aguardarHidratacao, escolherTurmaNaGrade, selecionarRelatorio } from "../helpers/pagina";
 
 const SENHA = "E2E frase exclusiva de exportação 2026!";
+const HOJE = diaCorrente();
+const DIA = diaDeChamada();
+const MES = DIA.slice(0, 7);
+
 test.use({ serviceWorkers: "block" });
 test.beforeAll(criarMassaE2E);
 test.afterAll(limparMassaE2E);
 
-test("detalha a proporção e baixa o PDF protegido da turma de origem", async ({ page }) => {
-  const dia = diaDeChamada();
-  const hoje = diaCorrente();
-  const turmas = await page.request.get("/api/turmas");
-  expect(turmas.ok()).toBe(true);
-  const lista = (await turmas.json()) as { turmas: Turma[] };
-  const turma = lista.turmas.find((item) => item.rotulo === "E2E Ano A");
-  if (!turma) throw new Error("Turma da massa não encontrada.");
-  const aulas = [...turma.horarios].sort((a, b) => a.ordem - b.ordem);
-  expect(aulas.length).toBeGreaterThanOrEqual(3);
-  const alunos = await page.request.get("/api/alunos");
-  expect(alunos.ok()).toBe(true);
-  const pessoas = (await alunos.json()) as { alunos: { id: string; nome: string }[] };
-  const aluno = pessoas.alunos.find((item) => item.nome === "E2E Aluno Um");
-  if (!aluno) throw new Error("Aluno da massa não encontrado.");
+/** E2E Aluno Um falta às duas primeiras das três aulas do dia. */
+async function gravarParcial(page: Page): Promise<void> {
+  const { turmas } = (await (await page.request.get("/api/turmas")).json()) as { turmas: Turma[] };
+  const turma = turmas.find((item) => item.rotulo === "E2E Ano A");
+  const { alunos } = (await (await page.request.get("/api/alunos")).json()) as {
+    alunos: { id: string; nome: string }[];
+  };
+  const aluno = alunos.find((item) => item.nome === "E2E Aluno Um");
+  if (!turma || !aluno) throw new Error("Massa não encontrada.");
+  const url = `/api/frequencias?dia=${DIA}&turmaId=${turma.id}`;
+  const { frequencia } = (await (await page.request.get(url)).json()) as {
+    frequencia: { revisao: number } | null;
+  };
+  const aulas = [...turma.horarios].sort((a, b) => a.ordem - b.ordem).map(({ id }) => id);
   const salva = await page.request.post("/api/frequencias", {
     data: {
-      dia,
+      dia: DIA,
       turmaId: turma.id,
-      revisao: 0,
-      faltas: [{ alunoId: aluno.id, horarios: aulas.slice(0, 2).map((aula: Horario) => aula.id) }],
+      revisao: frequencia?.revisao ?? 0,
+      faltas: [{ alunoId: aluno.id, horarios: aulas.slice(0, 2) }],
       confirmarHistorico: true,
     },
   });
-  expect(salva.ok()).toBe(true);
+  expect(salva.ok(), await salva.text()).toBe(true);
+}
 
-  const pedidos: string[] = [];
-  const retratos: RetratoGrade["retrato"][] = [];
-  page.on("request", (pedido) => pedidos.push(pedido.url() + (pedido.postData() ?? "")));
-  page.on("response", async (resposta) => {
-    if (new URL(resposta.url()).pathname !== "/api/relatorios/grade/retrato") return;
-    if (resposta.status() !== 200) return;
-    const corpo = (await resposta.json()) as RetratoGrade;
-    retratos.push(corpo.retrato);
-  });
-
+async function abrirGrade(page: Page): Promise<Locator> {
+  await gravarParcial(page);
   await page.goto("/");
   await aguardarHidratacao(page);
-  await selecionarRelatorio(page, "Grade");
-  const grade = page.locator('section[aria-label="Grade de frequência"]');
-  const seletor = grade.getByRole("combobox", { name: "Turma de origem da grade" });
-  if (await seletor.isVisible().catch(() => false)) {
-    await seletor.click();
-    await page.getByRole("option", { name: /E2E Ano A/ }).click();
-  } else {
-    const botaoTurma = grade.getByRole("button", { name: /E2E Ano A/ });
-    await botaoTurma.scrollIntoViewIfNeeded();
-    await botaoTurma.click();
-  }
-  const historico = grade.getByRole("columnheader", { name: "Histórico", exact: true });
-  await historico.scrollIntoViewIfNeeded();
-  await expect(
-    grade.getByRole("columnheader", { name: "Dias com falta sem justificativa no período" }),
-  ).toBeVisible();
-  await expect(historico).toBeVisible();
-  const linha = grade.getByRole("row", { name: /E2E Aluno Um/ });
-  const parcial = linha.getByText("2/3", { exact: true });
-  await parcial.scrollIntoViewIfNeeded();
-  await expect(parcial).toBeVisible();
-  await expect(
-    grade.getByRole("img", {
-      name: new RegExp(`E2E Aluno Um presente em parte das aulas em ${dia}, 2 de 3 aulas`),
-    }),
-  ).toBeVisible();
-  await grade.getByRole("button", { name: "Ver faltas de E2E Aluno Um no período" }).click();
-  const detalhe = grade.locator(`#detalhe-grade-${aluno.id}`);
-  await expect(detalhe).toContainText("Sem justificativa");
-  await expect(detalhe).toContainText("1ª aula");
+  const grade = await selecionarRelatorio(page, "Grade");
+  await escolherTurmaNaGrade(page, /^E2E Ano A$/);
+  // No domingo, dia 1º, a última chamada é do mês anterior.
+  if (MES !== HOJE.slice(0, 7)) await escolherMesNoPeriodo(page, grade, "Mês da consulta", MES);
+  return grade;
+}
 
-  await grade.getByRole("button", { name: "Emitir relatório em PDF da turma de origem" }).click();
-  const dialogo = page.getByRole("dialog", { name: "Preparar download" });
-  await dialogo.getByLabel("Senha do ZIP", { exact: true }).fill(SENHA);
-  await dialogo.getByLabel("Confirmar senha do ZIP").fill(SENHA);
-  const download = await baixar(page, dialogo);
-  const arquivo = await extrair(download, SENHA);
-  expect(arquivo.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-  await expect.poll(() => retratos.length).toBeGreaterThan(0);
-  const retrato = retratos[0];
-  if (!retrato) throw new Error("Retrato do PDF não foi recebido.");
+test("mostra a proporção de aulas e o detalhe, e baixa o relatório com o retrato do período", async ({
+  page,
+}) => {
+  const pedidos: string[] = [];
+  page.on("request", (pedido) => pedidos.push(pedido.url() + (pedido.postData() ?? "")));
+  const grade = await abrirGrade(page);
 
-  const parametros = pedidos
-    .map((pedido) => new URL(pedido.split(" ")[0] ?? pedido))
-    .find((url) => url.pathname === "/api/relatorios/grade/retrato")?.searchParams;
-  if (!parametros) throw new Error("Pedido do retrato não foi recebido.");
-  expect(parametros.get("de")).toBe(`${hoje.slice(0, 7)}-01`);
-  expect(parametros.get("ate")).toBe(hoje);
+  const marca = grade.getByRole("img", {
+    name: `E2E Aluno Um presente em parte das aulas em ${DIA}, 2 de 3 aulas`,
+    exact: true,
+  });
+  await expect(marca).toHaveText("S2/3");
+  const linha = grade
+    .getByRole("row")
+    .filter({ has: page.getByRole("rowheader", { name: "E2E Aluno Um", exact: true }) });
+  await expect(linha.locator('[data-resumo="parciais"]')).toHaveText("1");
+  await linha.getByRole("button", { name: "Ver faltas de E2E Aluno Um no período" }).click();
+  const detalhe = page.getByRole("dialog", { name: "E2E Aluno Um", exact: true });
+  await expect(detalhe.getByRole("list", { name: "Faltas" }).getByRole("listitem")).toHaveText(
+    /, \d{1,2}Faltou a 2 de 3 aulas: 1ª, 2ªSem justificativa$/,
+  );
+  await detalhe.getByRole("button", { name: "Fechar", exact: true }).click();
 
-  const texto = arquivo.toString("latin1");
-  expect(texto).toContain("E2E Aluno Um");
-  expect(texto).toContain("2 de 3");
-  expect(texto).toContain("Presença parcial");
-  expect(texto).toContain(retrato.hash);
-  expect(texto).toContain(retrato.emTexto);
-  expect(pedidos.join("\n")).toContain('"tipo":"relatorio"');
-  expect(pedidos.join("\n")).toContain(`"retrato":"${retrato.hash}"`);
-  expect(pedidos.join("\n")).not.toContain(SENHA);
+  const resposta = page.waitForResponse(
+    (item) => new URL(item.url()).pathname === "/api/relatorios/grade/retrato",
+  );
+  const download = await baixarZipProtegido(
+    await exportarDaGrade(page, "Relatório da grade"),
+    SENHA,
+  );
+  expect(download.suggestedFilename()).toBe("frequenciapp-relatorio.zip");
+  const parametros = new URL((await resposta).url()).searchParams;
+  expect(parametros.get("de")).toBe(`${MES}-01`);
+  // O PDF para no dia de hoje, mesmo com o mês em andamento.
+  const ate = parametros.get("ate") ?? "";
+  if (MES === HOJE.slice(0, 7)) expect(ate).toBe(HOJE);
+  else expect(ate.slice(0, 7)).toBe(MES);
+
+  const { retrato } = (await (await resposta).json()) as RetratoGrade;
+  const texto = (await lerZipProtegido(download, SENHA)).get("relatorio.pdf")?.toString("latin1");
+  expect(texto?.slice(0, 5)).toBe("%PDF-");
+  for (const trecho of [
+    "E2E Aluno Um",
+    "2 de 3",
+    "Presença parcial",
+    retrato.hash,
+    retrato.emTexto,
+  ])
+    expect(texto).toContain(trecho);
+  const enviados = pedidos.join("\n");
+  expect(enviados).toContain('"tipo":"relatorio"');
+  expect(enviados).toContain(`"retrato":"${retrato.hash}"`);
+  expect(enviados).not.toContain(SENHA);
   const persistido = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
   expect(persistido).not.toContain(SENHA);
 });
@@ -116,62 +120,19 @@ test("detalha a proporção e baixa o PDF protegido da turma de origem", async (
 test("baixa a folha mensal de todas as turmas em um ZIP, sem pedir ao Google", async ({ page }) => {
   const enderecos: string[] = [];
   page.on("request", (pedido) => enderecos.push(pedido.url()));
-
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  await selecionarRelatorio(page, "Grade");
-  const grade = page.locator('section[aria-label="Grade de frequência"]');
-  await grade
-    .getByRole("button", { name: "Emitir folha de frequência em PDF da turma de origem" })
-    .click();
-  const dialogo = page.getByRole("dialog", { name: "Preparar download" });
-  await dialogo.getByRole("radio", { name: "Todas as turmas" }).check();
-  await dialogo.getByLabel("O mês ainda está aberto. Gerar a folha parcial.").check();
-  await dialogo.getByLabel("Senha do ZIP", { exact: true }).fill(SENHA);
-  await dialogo.getByLabel("Confirmar senha do ZIP").fill(SENHA);
-  const download = await baixar(page, dialogo);
+  await abrirGrade(page);
+  const janela = await escolherSaidaDaGrade(page, "Folha mensal");
+  await janela.getByRole("button", { name: "Todas as turmas", exact: true }).click();
+  if (MES === HOJE.slice(0, 7))
+    await janela.getByLabel("O mês ainda está aberto. Gerar a folha parcial.").check();
+  const download = await baixarZipProtegido(await continuarExportacao(janela), SENHA);
   expect(download.suggestedFilename()).toBe("frequenciapp-folhas.zip");
 
-  const bytes = await readFile((await download.path()) ?? "");
-  const leitor = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false });
-  try {
-    const entradas = await leitor.getEntries();
-    const nomes = entradas.map((entrada) => entrada.filename);
-    expect(nomes.join("\n")).toMatch(/^E2E Ano A \u2014 \S+ \d{4}\.pdf$/m);
-    for (const entrada of entradas) {
-      if (entrada.directory) throw new Error("Pasta inesperada no ZIP.");
-      expect(entrada.filename).not.toContain("Aluno");
-      const pdf = Buffer.from(await entrada.arrayBuffer({ password: SENHA, checkSignature: true }));
-      expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-    }
-  } finally {
-    await leitor.close();
-  }
+  const folhas = await lerZipProtegido(download, SENHA);
+  const nomes = [...folhas.keys()];
+  expect(nomes.join("\n")).toMatch(/^E2E Ano A \u2014 \S+ \d{4}\.pdf$/m);
+  expect(nomes.join("\n")).not.toContain("Aluno");
+  for (const pdf of folhas.values()) expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
   expect(enderecos.some((url) => url.includes("incluirInativos=true"))).toBe(true);
   expect(enderecos.filter((url) => /google/i.test(new URL(url).hostname))).toEqual([]);
 });
-
-async function baixar(page: Page, dialogo: ReturnType<Page["getByRole"]>) {
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    dialogo.getByRole("button", { name: "Baixar ZIP protegido" }).click(),
-  ]);
-  return download;
-}
-
-async function extrair(download: Download, senha: string) {
-  const bytes = await readFile((await download.path()) ?? "");
-  const leitor = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false });
-  try {
-    const entradas = await leitor.getEntries();
-    expect(entradas).toHaveLength(1);
-    const entrada = entradas[0];
-    if (!entrada || entrada.directory) throw new Error("Arquivo ausente no ZIP.");
-    expect(entrada.filename).toBe("relatorio.pdf");
-    expect(entrada.extraFieldAES?.strength).toBe(3);
-    expect(bytes.includes(Buffer.from("E2E Aluno Um"))).toBe(false);
-    return Buffer.from(await entrada.arrayBuffer({ password: senha, checkSignature: true }));
-  } finally {
-    await leitor.close();
-  }
-}

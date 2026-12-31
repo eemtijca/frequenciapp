@@ -108,7 +108,7 @@ test.describe("responsividade", () => {
 
       const data = painel.locator("#dia-painel");
       await data.click();
-      const calendario = page.getByRole("dialog", { name: /Dia do painel|Resumo da semana/ });
+      const calendario = page.getByRole("dialog", { name: /Escolher outro dia|Resumo da semana/ });
       await expect(calendario).toBeInViewport({ ratio: 0.99 });
       await page.keyboard.press("Escape");
       await expect(calendario).toBeHidden();

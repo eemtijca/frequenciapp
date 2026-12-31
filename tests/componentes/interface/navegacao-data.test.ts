@@ -610,34 +610,7 @@ async function conferirContrasteDoControle(controle: Locator) {
   expect(Math.min(...contrastes)).toBeGreaterThanOrEqual(4.5);
 }
 
-it("no painel claro a navegação usa a forma comum dos controles", async () => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  try {
-    await page.route("**/api/**", (route) =>
-      route.fulfill({
-        json: {
-          frequencias: [],
-          saidas: [],
-          entradas: [],
-          feriados: [],
-          alertas: [],
-          registros: [],
-        },
-      }),
-    );
-    await page.goto(`${url}?tela=painel&tema=light`);
-    await aguardarTema(page, "light");
-    const anterior = page.getByRole("button", { name: "Dia anterior", exact: true });
-    const periodo = page.getByRole("button", { name: /^Resumo da semana:/ });
-    const seguinte = page.getByRole("button", { name: "Dia seguinte", exact: true });
-    for (const botao of [anterior, periodo, seguinte]) await conferirDesenhoControle(botao);
-    await conferirContrasteDoControle(periodo);
-  } finally {
-    await page.close();
-  }
-});
-
-// As demais visões usam o mesmo padrão, mas cada uma monta a sua própria navegação.
+// Três telas registram um dia por vez e mantêm as setas; cada uma monta a sua navegação.
 it.each(["parcial", "entradas", "saidas"])(
   "aplica a forma comum dos controles à navegação da tela %s",
   async (tela) => {
@@ -683,7 +656,7 @@ it("foco de teclado no seletor claro tem contorno com contraste contra a superf�
         },
       }),
     );
-    await page.goto(`${url}?tela=painel&tema=light`);
+    await page.goto(`${url}?tela=entradas&tema=light`);
     await aguardarTema(page, "light");
     const botao = page.getByRole("button", { name: "Dia anterior", exact: true });
     await page.keyboard.press("Tab");
@@ -725,7 +698,7 @@ it("foco de teclado no seletor claro tem contorno com contraste contra a superf�
 for (const largura of [320, 390, 1280]) {
   for (const tema of ["light", "dark"] as const) {
     it(`navegação responsiva e acessível entre os dias: ${largura}px ${tema}`, async () => {
-      for (const tela of ["painel", "parcial", "entradas", "saidas"]) {
+      for (const tela of ["parcial", "entradas", "saidas"]) {
         const page = await browser.newPage({
           viewport: { width: largura, height: 844 },
           reducedMotion: "reduce",
@@ -770,12 +743,6 @@ for (const largura of [320, 390, 1280]) {
           expect(b.x + b.width).toBeLessThanOrEqual(c.x);
           // Texto, legenda e ícones ativos contra sua superfície efetiva; desabilitados são isentos.
           await conferirContrasteDoControle(periodo);
-          if (tela === "painel") {
-            await page
-              .locator('section[aria-label="Resumo da semana"][aria-busy="false"]')
-              .waitFor();
-            expect(await page.getByText("Serviço indisponível").count()).toBe(0);
-          }
           if (process.env.CAPTURA_DATA)
             await page.screenshot({
               path: `${process.env.CAPTURA_DATA}/${tela}-${tema}-${largura}.png`,
@@ -863,7 +830,7 @@ it("o controle desabilitado é ignorado pelo teclado e as cores forçadas mantê
         },
       }),
     );
-    await page.goto(`${url}?tela=painel&tema=light`);
+    await page.goto(`${url}?tela=entradas&tema=light`);
     await aguardarTema(page, "light");
     const periodo = page.getByRole("button", { name: /^Resumo da semana:/ });
     const seguinte = page.getByRole("button", { name: "Dia seguinte", exact: true });
@@ -879,12 +846,10 @@ it("o controle desabilitado é ignorado pelo teclado e as cores forçadas mantê
     await page.keyboard.press("Tab");
     expect(await seguinte.evaluate((el) => document.activeElement === el)).toBe(false);
     expect(await seguinte.isDisabled()).toBe(true);
-    await page.locator('section[aria-label="Resumo da semana"][aria-busy="false"]').waitFor();
-    expect(await page.getByText("Serviço indisponível").count()).toBe(0);
     if (process.env.CAPTURA_DATA) {
       await periodo.focus();
       await page.screenshot({
-        path: `${process.env.CAPTURA_DATA}/painel-light-390-cores-forcadas-foco.png`,
+        path: `${process.env.CAPTURA_DATA}/entradas-light-390-cores-forcadas-foco.png`,
       });
     }
   } finally {
@@ -892,92 +857,82 @@ it("o controle desabilitado é ignorado pelo teclado e as cores forçadas mantê
   }
 });
 
-it.each(["relatorio", "grade"])(
-  "navegação de período da tela %s preserva responsividade e interação",
-  async (tela) => {
-    for (const largura of [320, 390, 1280])
-      for (const tema of ["light", "dark"] as const) {
-        const page = await browser.newPage({
-          viewport: { width: largura, height: 844 },
-          reducedMotion: "reduce",
+it("navegação do relatório de movimentações preserva responsividade e interação", async () => {
+  for (const largura of [320, 390, 1280])
+    for (const tema of ["light", "dark"] as const) {
+      const page = await browser.newPage({
+        viewport: { width: largura, height: 844 },
+        reducedMotion: "reduce",
+      });
+      try {
+        await page.goto(`${url}?tela=relatorio&tema=${tema}`);
+        await aguardarTema(page, tema);
+        const anterior = page.getByRole("button", {
+          name: "Dia anterior do relatório",
+          exact: true,
         });
-        try {
-          await page.goto(`${url}?tela=${tela}&tema=${tema}`);
-          await aguardarTema(page, tema);
-          const anterior = page.getByRole("button", {
-            name: tela === "grade" ? "Mês anterior" : "Dia anterior do relatório",
-            exact: true,
-          });
-          const periodo = page.getByRole("button", {
-            name: tela === "grade" ? /^Mês da consulta:/ : /^Data do relatório:/,
-          });
-          const seguinte = page.getByRole("button", {
-            name: tela === "grade" ? "Mês seguinte" : "Próximo dia do relatório",
-            exact: true,
-          });
-          const botoes = [anterior, periodo, seguinte];
-          const medidas = await Promise.all(botoes.map((b) => medirControle(b)));
-          const [a, b, c] = medidas;
-          if (!a || !b || !c) throw new Error("Controles não montados");
-          for (const medida of medidas) {
-            conferirMedidaControle(medida);
-            expect(medida.x).toBeGreaterThanOrEqual(0);
-            expect(medida.x + medida.width).toBeLessThanOrEqual(largura + 0.01);
-          }
-          expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(1);
-          expect(Math.abs(c.y + c.height / 2 - (b.y + b.height / 2))).toBeLessThan(1);
-          expect(a.x + a.width).toBeLessThanOrEqual(b.x);
-          expect(b.x + b.width).toBeLessThanOrEqual(c.x);
-          expect(await seguinte.isDisabled()).toBe(true);
-          if (process.env.CAPTURA_DATA)
-            await page.screenshot({
-              path: `${process.env.CAPTURA_DATA}/${tela}-${tema}-${largura}.png`,
-            });
-          const fundo = await anterior.evaluate((el) => getComputedStyle(el).backgroundColor);
-          await anterior.hover();
-          await expect
-            .poll(() => anterior.evaluate((el) => getComputedStyle(el).backgroundColor))
-            .not.toBe(fundo);
-          await page.keyboard.press("Tab");
-          await anterior.focus();
-          expect(await anterior.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
-          expect(
-            await anterior.evaluate((el) => {
-              const s = getComputedStyle(el);
-              return s.outlineStyle !== "none" || s.boxShadow !== "none";
-            }),
-          ).toBe(true);
-          const antes = await periodo.getAttribute("aria-label");
-          await anterior.press("Space");
-          expect(await periodo.getAttribute("aria-label")).not.toBe(antes);
-          expect(await seguinte.isEnabled()).toBe(true);
-          await seguinte.focus();
-          await seguinte.press("Enter");
-          expect(await periodo.getAttribute("aria-label")).toBe(antes);
-          await periodo.focus();
-          await periodo.press("Enter");
-          expect(await periodo.getAttribute("aria-expanded")).toBe("true");
-          await page.keyboard.press("Escape");
-          expect(await periodo.getAttribute("aria-expanded")).toBe("false");
-          if (tela === "relatorio") {
-            await page.getByRole("button", { name: "Semana", exact: true }).click();
-            const semana = page.getByRole("button", { name: "Semana anterior do relatório" });
-            await page.mouse.move(0, 0);
-            await expect
-              .poll(() =>
-                semana.evaluate(
-                  (el) => getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)",
-                ),
-              )
-              .toBe(true);
-          }
-        } finally {
-          await page.close();
+        const periodo = page.getByRole("button", { name: /^Data do relatório:/ });
+        const seguinte = page.getByRole("button", {
+          name: "Próximo dia do relatório",
+          exact: true,
+        });
+        const botoes = [anterior, periodo, seguinte];
+        const medidas = await Promise.all(botoes.map((b) => medirControle(b)));
+        const [a, b, c] = medidas;
+        if (!a || !b || !c) throw new Error("Controles não montados");
+        for (const medida of medidas) {
+          conferirMedidaControle(medida);
+          expect(medida.x).toBeGreaterThanOrEqual(0);
+          expect(medida.x + medida.width).toBeLessThanOrEqual(largura + 0.01);
         }
+        expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(1);
+        expect(Math.abs(c.y + c.height / 2 - (b.y + b.height / 2))).toBeLessThan(1);
+        expect(a.x + a.width).toBeLessThanOrEqual(b.x);
+        expect(b.x + b.width).toBeLessThanOrEqual(c.x);
+        expect(await seguinte.isDisabled()).toBe(true);
+        if (process.env.CAPTURA_DATA)
+          await page.screenshot({
+            path: `${process.env.CAPTURA_DATA}/relatorio-${tema}-${largura}.png`,
+          });
+        const fundo = await anterior.evaluate((el) => getComputedStyle(el).backgroundColor);
+        await anterior.hover();
+        await expect
+          .poll(() => anterior.evaluate((el) => getComputedStyle(el).backgroundColor))
+          .not.toBe(fundo);
+        await page.keyboard.press("Tab");
+        await anterior.focus();
+        expect(await anterior.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+        expect(
+          await anterior.evaluate((el) => {
+            const s = getComputedStyle(el);
+            return s.outlineStyle !== "none" || s.boxShadow !== "none";
+          }),
+        ).toBe(true);
+        const antes = await periodo.getAttribute("aria-label");
+        await anterior.press("Space");
+        expect(await periodo.getAttribute("aria-label")).not.toBe(antes);
+        expect(await seguinte.isEnabled()).toBe(true);
+        await seguinte.focus();
+        await seguinte.press("Enter");
+        expect(await periodo.getAttribute("aria-label")).toBe(antes);
+        await periodo.focus();
+        await periodo.press("Enter");
+        expect(await periodo.getAttribute("aria-expanded")).toBe("true");
+        await page.keyboard.press("Escape");
+        expect(await periodo.getAttribute("aria-expanded")).toBe("false");
+        await page.getByRole("button", { name: "Semana", exact: true }).click();
+        const semana = page.getByRole("button", { name: "Semana anterior do relatório" });
+        await page.mouse.move(0, 0);
+        await expect
+          .poll(() =>
+            semana.evaluate((el) => getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)"),
+          )
+          .toBe(true);
+      } finally {
+        await page.close();
       }
-  },
-  120000,
-);
+    }
+}, 120000);
 
 // A resposta respeita o contrato real e o recorte até o dia corrente.
 async function simularEstatisticasDiretor(page: Page) {
@@ -1009,38 +964,61 @@ async function simularEstatisticasDiretor(page: Page) {
   });
 }
 
-// Componentes de produção com navegação mensal.
-it.each(["por-aluno", "resumo", "historico", "diretor"])(
-  "trio mensal de %s usa a forma comum dos controles no tema claro",
-  async (tela) => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    try {
-      await simularEstatisticasDiretor(page);
-      await page.goto(`${url}?tela=${tela}&tema=light`);
-      await aguardarTema(page, "light");
-      const nomes =
-        tela === "resumo"
-          ? [/^Mês anterior do resumo$/, /^Mês do resumo:/, /^Mês seguinte do resumo$/]
-          : [
-              /^Mês anterior$/,
-              tela === "historico"
-                ? /^Mês do histórico:/
-                : tela === "diretor"
-                  ? /^Mês das estatísticas:/
-                  : /^Mês do relatório:/,
-              /^Mês seguinte$/,
-            ];
-      for (const nome of nomes) {
-        await conferirDesenhoControle(page.getByRole("button", { name: nome }));
-      }
-    } finally {
-      await page.close();
-    }
-  },
-);
+it("trio mensal de Minhas turmas: tamanhos, temas, teclado e retorno", async () => {
+  for (const largura of [320, 390, 1280]) {
+    for (const tema of ["light", "dark"] as const) {
+      const page = await browser.newPage({
+        viewport: { width: largura, height: 844 },
+        reducedMotion: "reduce",
+      });
+      try {
+        await simularEstatisticasDiretor(page);
+        await page.goto(`${url}?tela=diretor&tema=${tema}`);
+        await aguardarTema(page, tema);
+        const anterior = page.getByRole("button", { name: "Mês anterior", exact: true });
+        const periodo = page.getByRole("button", { name: /^Mês das estatísticas:/ });
+        const seguinte = page.getByRole("button", { name: "Mês seguinte", exact: true });
+        await anterior.waitFor();
+        const medidas = await Promise.all([anterior, periodo, seguinte].map(medirControle));
+        const [a, b, c] = medidas;
+        if (!a || !b || !c) throw new Error("Trio não renderizado");
+        for (const medida of medidas) {
+          conferirMedidaControle(medida);
+          expect(medida.x).toBeGreaterThanOrEqual(0);
+          expect(medida.x + medida.width).toBeLessThanOrEqual(largura + 0.01);
+          expect(Math.abs(medida.y + medida.height / 2 - (b.y + b.height / 2))).toBeLessThan(1);
+        }
+        expect(a.x + a.width).toBeLessThanOrEqual(b.x);
+        expect(b.x + b.width).toBeLessThanOrEqual(c.x);
+        expect(await seguinte.isDisabled()).toBe(true);
+        await conferirContrasteDoControle(periodo);
 
-for (const tela of ["por-aluno", "resumo", "historico", "diretor"]) {
-  it(`trio mensal de ${tela}: tamanhos, temas, teclado e retorno`, async () => {
+        const antes = await periodo.getAttribute("aria-label");
+        await anterior.press("Space");
+        expect(await periodo.getAttribute("aria-label")).not.toBe(antes);
+        expect(await seguinte.isEnabled()).toBe(true);
+        await seguinte.press("Enter");
+        expect(await periodo.getAttribute("aria-label")).toBe(antes);
+        expect(await seguinte.isDisabled()).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }
+  }
+}, 120000);
+
+// Telas com uma data só: o campo abre o calendário, sem setas ao lado.
+const CAMPOS_UNICOS = [
+  { tela: "painel", id: "dia-painel", nome: /^Resumo da semana:/ },
+  { tela: "grade", id: "mes-grade", nome: /^Mês da consulta:/ },
+  { tela: "por-aluno", id: "mes-por-aluno", nome: /^Mês do relatório:/ },
+  { tela: "resumo", id: "mes-resumo", nome: /^Mês do resumo:/ },
+  { tela: "historico", id: "mes-historico", nome: /^Mês do histórico:/ },
+];
+
+it.each(CAMPOS_UNICOS)(
+  "campo único de $tela: tamanhos, temas, teclado e retorno",
+  async ({ tela, id, nome }) => {
     for (const largura of [320, 390, 1280]) {
       for (const tema of ["light", "dark"] as const) {
         const page = await browser.newPage({
@@ -1048,157 +1026,58 @@ for (const tela of ["por-aluno", "resumo", "historico", "diretor"]) {
           reducedMotion: "reduce",
         });
         try {
-          await simularEstatisticasDiretor(page);
+          await page.route("**/api/**", (route) => route.fulfill({ json: { frequencias: [] } }));
           await page.goto(`${url}?tela=${tela}&tema=${tema}`);
           await aguardarTema(page, tema);
-          const anterior = page.getByRole("button", {
-            name: tela === "resumo" ? "Mês anterior do resumo" : "Mês anterior",
-            exact: true,
-          });
-          const periodo = page.getByRole("button", {
-            name:
-              tela === "resumo"
-                ? /^Mês do resumo:/
-                : tela === "historico"
-                  ? /^Mês do histórico:/
-                  : tela === "diretor"
-                    ? /^Mês das estatísticas:/
-                    : /^Mês do relatório:/,
-          });
-          const seguinte = page.getByRole("button", {
-            name: tela === "resumo" ? "Mês seguinte do resumo" : "Mês seguinte",
-            exact: true,
-          });
-          await anterior.waitFor();
-          const botoes = [anterior, periodo, seguinte];
-          const medidasControle = await Promise.all(botoes.map((b) => medirControle(b)));
-          const [a, b, c] = medidasControle;
-          if (!a || !b || !c) throw new Error("Trio não renderizado");
-          for (const medida of medidasControle) {
-            conferirMedidaControle(medida);
-            expect(medida.x).toBeGreaterThanOrEqual(0);
-            expect(medida.x + medida.width).toBeLessThanOrEqual(largura + 0.01);
-          }
-          expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(1);
-          expect(Math.abs(c.y + c.height / 2 - (b.y + b.height / 2))).toBeLessThan(1);
-          expect(a.x + a.width).toBeLessThanOrEqual(b.x);
-          expect(b.x + b.width).toBeLessThanOrEqual(c.x);
-          expect(await seguinte.isDisabled()).toBe(true);
-          const medida = await periodo.evaluate((el) => {
-            if (
-              el.matches(":disabled") ||
-              el.getAttribute("aria-disabled") === "true" ||
-              el.closest(".Mui-disabled, [aria-disabled=true]")
-            )
-              return null;
-            const contexto = document.createElement("canvas").getContext("2d");
-            if (!contexto) throw new Error("Canvas indisponível");
-            const luminancia = (cor: string) => {
-              contexto.clearRect(0, 0, 1, 1);
-              contexto.fillStyle = cor;
-              contexto.fillRect(0, 0, 1, 1);
-              return Array.from(contexto.getImageData(0, 0, 1, 1).data)
-                .slice(0, 3)
-                .map((v) => v / 255)
-                .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-                .reduce((s, v, i) => s + v * ([0.2126, 0.7152, 0.0722][i] ?? 0), 0);
-            };
-            const estilo = getComputedStyle(el);
-            let fundo = estilo.backgroundColor;
-            for (let no: Element | null = el; no; no = no.parentElement) {
-              if (fundo !== "rgba(0, 0, 0, 0)") break;
-              fundo = getComputedStyle(no).backgroundColor;
-            }
-            if (fundo === "rgba(0, 0, 0, 0)")
-              fundo =
-                getComputedStyle(document.documentElement)
-                  .getPropertyValue("--template-palette-background-default")
-                  .trim() ||
-                (document.documentElement.getAttribute("data-mui-color-scheme") === "dark"
-                  ? "hsl(220, 35%, 3%)"
-                  : "hsl(0, 0%, 99%)");
-            const a = luminancia(estilo.color);
-            const b = luminancia(fundo);
-            return {
-              contraste: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
-              cor: estilo.color,
-              fundo,
-              esquema: document.documentElement.getAttribute("data-mui-color-scheme"),
-              htmlVar: getComputedStyle(document.documentElement)
-                .getPropertyValue("--template-palette-background-default")
-                .trim(),
-              bodyVar: getComputedStyle(document.body)
-                .getPropertyValue("--template-palette-background-default")
-                .trim(),
-              body: getComputedStyle(document.body).backgroundColor,
-              bodyClasse: document.body.className,
-              bodyEstilo: document.body.getAttribute("style"),
-            };
-          });
-          if (medida)
-            expect(
-              medida.contraste,
-              JSON.stringify({ tela, tema, largura, medida }),
-            ).toBeGreaterThanOrEqual(4.5);
+          const campo = page.locator(`#${id}`);
+          await esperar(campo).toHaveAccessibleName(nome);
+          const medida = await medirControle(campo);
+          conferirMedidaControle(medida);
+          expect(medida.x).toBeGreaterThanOrEqual(0);
+          expect(medida.x + medida.width).toBeLessThanOrEqual(largura + 0.01);
+          // No Painel o campo é só o ícone.
+          if (tela !== "painel") await conferirContrasteDoControle(campo);
+          expect(
+            await page.getByRole("button", { name: /^(?:Dia|Mês) (?:anterior|seguinte)/ }).count(),
+          ).toBe(0);
 
-          if (process.env.CAPTURA_DATA)
-            await page.screenshot({
-              path: `${process.env.CAPTURA_DATA}/${tela}-${tema}-${largura}.png`,
-            });
-          await page.keyboard.press("Tab");
-          await periodo.focus();
-          await page.keyboard.press("Tab");
-          expect(await seguinte.evaluate((el) => document.activeElement === el)).toBe(false);
-          await anterior.focus();
-          const foco = await anterior.evaluate((el) => ({
-            visivel: el.matches(":focus-visible"),
-            contorno: getComputedStyle(el).outlineStyle,
-            sombra: getComputedStyle(el).boxShadow,
-          }));
-          expect(foco.visivel).toBe(true);
-          expect(foco.contorno !== "none" || foco.sombra !== "none").toBe(true);
-          const antes = await periodo.getAttribute("aria-label");
-          await anterior.press("Space");
-          expect(await periodo.getAttribute("aria-label")).not.toBe(antes);
-          expect(await seguinte.isEnabled()).toBe(true);
-          if (tela === "historico") {
-            await periodo.click();
-            await page.getByRole("button", { name: "Este mês", exact: true }).click();
-            expect(await periodo.getAttribute("aria-label")).toBe(antes);
-            await anterior.press("Space");
-          }
-          await seguinte.press("Enter");
-          expect(await periodo.getAttribute("aria-label")).toBe(antes);
-          expect(await seguinte.isDisabled()).toBe(true);
-          await periodo.press("Enter");
-          expect(await periodo.getAttribute("aria-expanded")).toBe("true");
-          const anoAnterior = page.getByRole("button", { name: "Ano anterior", exact: true });
-          await anoAnterior.press("Enter");
-          expect(await page.getByText("2025", { exact: true }).isVisible()).toBe(true);
+          // O teclado abre, recua no calendário, escolhe, devolve o foco e volta ao período atual.
+          const antes = (await campo.getAttribute("aria-label")) ?? "";
+          const calendario = page.locator("[data-seletor-periodo-painel]");
+          await campo.press("Enter");
+          await esperar(campo).toHaveAttribute("aria-expanded", "true");
+          await calendario.getByRole("button", { name: /^(?:Ano|Mês) anterior$/ }).press("Enter");
+          await calendario
+            .getByRole("button", { name: tela === "painel" ? /15 de outubro/ : "Outubro" })
+            .press("Enter");
+          await esperar(calendario).toBeHidden();
+          await esperar(campo).toBeFocused();
+          await esperar(campo).not.toHaveAttribute("aria-label", antes);
+          await campo.press("Enter");
+          await calendario.getByRole("button", { name: /^(?:Hoje|Este mês)$/ }).press("Enter");
+          await esperar(campo).toHaveAttribute("aria-label", antes);
+          await campo.press("Enter");
           await page.keyboard.press("Escape");
-          expect(await periodo.getAttribute("aria-expanded")).toBe("false");
+          await esperar(campo).toHaveAttribute("aria-expanded", "false");
+          await esperar(campo).toBeFocused();
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
         } finally {
           await page.close();
         }
       }
     }
-  }, 120000);
-}
+  },
+  120000,
+);
 
-it("resumo bloqueado mantém os três controles desabilitados", async () => {
+it("resumo bloqueado desabilita o campo do mês", async () => {
   const page = await browser.newPage();
   try {
     await page.goto(`${url}?tela=resumo&bloqueado&tema=light`);
     await aguardarTema(page, "light");
-    for (const nome of [
-      /^Mês anterior do resumo$/,
-      /^Mês do resumo:/,
-      /^Mês seguinte do resumo$/,
-    ]) {
-      const botao = page.getByRole("button", { name: nome });
-      expect(await botao.isDisabled()).toBe(true);
-      await conferirDesenhoControle(botao);
-    }
+    const campo = page.getByRole("button", { name: /^Mês do resumo:/ });
+    await esperar(campo).toBeDisabled();
+    await conferirDesenhoControle(campo);
   } finally {
     await page.close();
   }

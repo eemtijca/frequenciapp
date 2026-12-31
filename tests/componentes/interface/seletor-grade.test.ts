@@ -7,12 +7,10 @@ import {
   type Page,
 } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 import { ROTULO_A, ROTULO_B, ROTULO_CURTO } from "./seletor-grade-dados";
 
-const TURMA_A = `${ROTULO_A} (1)`;
-const TURMA_B = `${ROTULO_B} (2)`;
-const CURTA = `${ROTULO_CURTO} (1)`;
 let servidor: ServidorFixture;
 let navegador: Browser;
 
@@ -92,7 +90,7 @@ async function medirCampo(campo: Locator, rotulo: string) {
 }
 
 async function conferirOpcoes(listagem: Locator) {
-  for (const rotulo of [TURMA_A, TURMA_B]) {
+  for (const rotulo of [ROTULO_A, ROTULO_B]) {
     const opcao = listagem.getByRole("option", { name: rotulo, exact: true });
     // Espera a caixa estabilizar após a transição real do menu MUI.
     await opcao.scrollIntoViewIfNeeded();
@@ -131,22 +129,22 @@ for (const tema of ["light", "dark"] as const) {
     });
     try {
       const { campo } = await abrirGrade(page, tema);
-      const longo = await medirCampo(campo, TURMA_A);
+      const longo = await medirCampo(campo, ROTULO_A);
       expect(longo.larguraSeta).toBeGreaterThan(0);
       expect(longo.alturaSeta).toBeGreaterThan(0);
       expect(longo.linhas).toBe(1);
       expect(longo.folga, "rótulo fechado invade o indicador").toBeGreaterThanOrEqual(4);
       expect(longo.espacoNoFim).toBeGreaterThanOrEqual(4);
-      expect(longo.altura).toBeGreaterThanOrEqual(48);
+      expect((await medirAreaToque(campo)).height).toBeGreaterThanOrEqual(48);
       expect(longo.textoExcede).toBe(true);
       expect(longo.elipse).toBe(true);
       expect(longo.larguraDocumento).toBe(longo.larguraViewport);
-      await esperar(campo).toHaveAccessibleDescription(TURMA_A);
+      await esperar(campo).toHaveAccessibleDescription(ROTULO_A);
 
       await campo.click();
-      await page.getByRole("option", { name: CURTA, exact: true }).click();
-      await esperar(campo).toHaveAccessibleDescription(CURTA);
-      const curto = await medirCampo(campo, CURTA);
+      await page.getByRole("option", { name: ROTULO_CURTO, exact: true }).click();
+      await esperar(campo).toHaveAccessibleDescription(ROTULO_CURTO);
+      const curto = await medirCampo(campo, ROTULO_CURTO);
       expect(curto.linhas).toBe(1);
       expect(curto.altura).toBe(longo.altura);
       expect(curto.textoExcede).toBe(false);
@@ -167,9 +165,8 @@ for (const tema of ["light", "dark"] as const) {
     try {
       const { grade, campo } = await abrirGrade(page, tema);
       const listagem = page.getByRole("listbox");
-      const alvo = listagem.getByRole("option", { name: TURMA_B, exact: true });
+      const alvo = listagem.getByRole("option", { name: ROTULO_B, exact: true });
       if (width === 320) {
-        await grade.getByRole("button", { name: "Baixar planilha (CSV)", exact: true }).focus();
         await page.keyboard.press("Tab");
         await esperar(campo).toBeFocused();
         await page.keyboard.press("ArrowDown");
@@ -177,12 +174,12 @@ for (const tema of ["light", "dark"] as const) {
         await campo.tap();
       }
       await conferirOpcoes(listagem);
-      await esperar(listagem.getByRole("option", { name: TURMA_A, exact: true })).toHaveAttribute(
+      await esperar(listagem.getByRole("option", { name: ROTULO_A, exact: true })).toHaveAttribute(
         "aria-selected",
         "true",
       );
       if (width === 320) {
-        await esperar(listagem.getByRole("option", { name: TURMA_A, exact: true })).toBeFocused();
+        await esperar(listagem.getByRole("option", { name: ROTULO_A, exact: true })).toBeFocused();
         await page.keyboard.press("ArrowDown");
         await esperar(alvo).toBeFocused();
         await page.keyboard.press("Enter");
@@ -191,37 +188,12 @@ for (const tema of ["light", "dark"] as const) {
       }
       await esperar(listagem).toBeHidden();
       await esperar(campo).toBeFocused();
-      await esperar(campo).toHaveText(TURMA_B);
-      await esperar(campo).toHaveAccessibleDescription(TURMA_B);
+      await esperar(campo).toHaveText(ROTULO_B);
+      await esperar(campo).toHaveAccessibleDescription(ROTULO_B);
       await esperar(
-        grade.getByRole("rowheader", { name: `Aluno de origem B atual ${ROTULO_B}`, exact: true }),
+        grade.getByRole("rowheader", { name: "Aluno de origem B", exact: true }),
       ).toBeVisible();
       await esperar(grade.getByRole("rowheader", { name: /^Aluno de origem A/ })).toHaveCount(0);
-    } finally {
-      await page.close();
-    }
-  });
-
-  it(`a 640 px preserva os botões e a turma escolhida em ${tema}`, async () => {
-    const page = await navegador.newPage({
-      viewport: { width: 639, height: 844 },
-      colorScheme: tema,
-      reducedMotion: "reduce",
-      serviceWorkers: "block",
-    });
-    try {
-      const { grade, campo } = await abrirGrade(page, tema);
-      await esperar(campo).toBeVisible();
-      await page.setViewportSize({ width: 640, height: 844 });
-      await esperar(campo).toBeHidden();
-      const botaoA = grade.getByRole("button", { name: `${ROTULO_A} 1`, exact: true });
-      const botaoB = grade.getByRole("button", { name: `${ROTULO_B} 2`, exact: true });
-      await esperar(botaoA).toHaveAttribute("aria-pressed", "true");
-      await botaoB.click();
-      await esperar(botaoB).toHaveAttribute("aria-pressed", "true");
-      await esperar(botaoA).toHaveAttribute("aria-pressed", "false");
-      await page.setViewportSize({ width: 639, height: 844 });
-      await esperar(campo).toHaveText(TURMA_B);
     } finally {
       await page.close();
     }

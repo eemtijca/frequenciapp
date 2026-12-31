@@ -2,4 +2,4 @@
 const prefixo = `Ensino médio integral ${"Interdisciplinar".repeat(4)} - Turma`;
 export const ROTULO_A = `${prefixo} A`;
 export const ROTULO_B = `${prefixo} B`;
-export const ROTULO_CURTO = "Turma curta";
+export const ROTULO_CURTO = "Turma C";

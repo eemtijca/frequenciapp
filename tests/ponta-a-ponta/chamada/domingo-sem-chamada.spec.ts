@@ -73,7 +73,7 @@ test("as telas do dia abrem em hoje e, aos domingos, no resumo da semana", async
   await page.goto("/");
   await aguardarHidratacao(page);
   for (const [nome, visao, campo, rotulo] of [
-    ["Painel", "painel", "#dia-painel", "Dia do painel"],
+    ["Painel", "painel", "#dia-painel", "Escolher outro dia"],
     ["Chamada", "chamada", "#dia-frequencia", "Data da chamada"],
     ["Chamada Parcial", "chamada-parcial", "#dia-chamada-parcial", "Data da chamada parcial"],
   ] as const) {

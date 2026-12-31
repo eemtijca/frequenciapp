@@ -13,13 +13,7 @@ import { AtualizadoEm } from "@/components/ui/mui/atualizado-em";
 import { BarraProgresso } from "@/components/ui/mui/barra-progresso";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
-import {
-  Cartao,
-  CartaoAcoes,
-  CartaoCabecalho,
-  CartaoConteudo,
-  CartaoTitulo,
-} from "@/components/ui/mui/cartao";
+import { Cartao, CartaoCabecalho } from "@/components/ui/mui/cartao";
 import {
   CirculoContagem,
   CirculoValor,
@@ -246,27 +240,34 @@ describe("Círculos de contagem", () => {
 });
 
 describe("Cartao", () => {
-  it("usa uma única superfície e as partes internas do MUI", () => {
-    const html = renderizar(
-      createElement(
-        Cartao,
-        null,
+  it("usa uma única superfície, com título, detalhe e ação no cabeçalho", () => {
+    const limpo = semEstilos(
+      renderizar(
         createElement(
-          CartaoCabecalho,
+          Cartao,
           null,
-          createElement(CartaoTitulo, null, "Resumo"),
-          createElement(CartaoAcoes, null, createElement(Botao, { variante: "texto" }, "Abrir")),
+          createElement(
+            CartaoCabecalho,
+            { titulo: "Hoje", detalhe: "2 de 9 turmas" },
+            createElement(Botao, { variante: "texto" }, "Abrir"),
+          ),
+          "Conteúdo",
         ),
-        createElement(CartaoConteudo, null, "Conteúdo"),
       ),
     );
-    const limpo = semEstilos(html);
     expect(contarClasse(limpo, "MuiCard-root")).toBe(1);
-    expect(limpo).toContain("MuiCardContent-root");
-    expect(limpo).toContain("MuiCardActions-root");
-    expect(limpo).toContain("<h2");
-    expect(limpo).toContain("Resumo");
+    expect(limpo).toMatch(/<h2[^>]*>Hoje<\/h2>/);
+    expect(limpo).toContain("2 de 9 turmas");
+    expect(limpo).toContain("Abrir");
     expect(limpo).toContain("Conteúdo");
+  });
+
+  it("aceita o título em outro nível e dispensa o detalhe", () => {
+    const limpo = semEstilos(
+      renderizar(createElement(CartaoCabecalho, { titulo: "2º bimestre", nivel: "h3" })),
+    );
+    expect(limpo).toMatch(/<h3[^>]*>2º bimestre<\/h3>/);
+    expect(limpo).not.toContain("<p");
   });
 });
 

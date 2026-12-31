@@ -1,11 +1,9 @@
-// Cartão do Material UI com cabeçalho, título, conteúdo e ações, sem sombra,
-// com padding de 16 px no celular e 24 px a partir de 640 px; as partes internas não criam outro cartão.
+// Cartão do Material UI, superfície única de cada bloco de conteúdo, e a faixa de cabeçalho dele.
+import type { ReactNode } from "react";
+import Box from "@mui/material/Box";
 import Card, { type CardProps } from "@mui/material/Card";
-import CardActions, { type CardActionsProps } from "@mui/material/CardActions";
-import CardContent, { type CardContentProps } from "@mui/material/CardContent";
-import Stack, { type StackProps } from "@mui/material/Stack";
-import Typography, { type TypographyProps } from "@mui/material/Typography";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, espaco, tabular, tipo } from "@/theme/sistema";
 
 export type CartaoProps = Omit<CardProps, "elevation" | "raised" | "className">;
 
@@ -32,93 +30,43 @@ export function Cartao({ sx, ...props }: CartaoProps) {
   );
 }
 
-export type CartaoCabecalhoProps = Omit<StackProps, "className">;
-
-/** Linha do cabeçalho, com título à esquerda e ações à direita. */
-export function CartaoCabecalho({ sx, ...props }: CartaoCabecalhoProps) {
-  return (
-    <Stack
-      direction="row"
-      spacing={1}
-      useFlexGap
-      {...props}
-      sx={[
-        {
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          minWidth: 0,
-          mb: 2,
-        },
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
-    />
-  );
+interface CartaoCabecalhoProps {
+  titulo: ReactNode;
+  nivel?: "h2" | "h3";
+  /** Segunda linha, menor. */
+  detalhe?: ReactNode;
+  /** Contagem ou botão à direita do título. */
+  children?: ReactNode;
 }
 
-export type CartaoTituloProps = Omit<
-  TypographyProps,
-  "variant" | "component" | "ref" | "className"
->;
-
-/** Título semântico do cartão, no nível dois da página. */
-export function CartaoTitulo({ sx, children, ...props }: CartaoTituloProps) {
+/** Faixa do topo, em um cartão com `p: 0`: título à esquerda, ação à direita e um fio embaixo. */
+export function CartaoCabecalho({
+  titulo,
+  nivel: Nivel = "h2",
+  detalhe,
+  children,
+}: CartaoCabecalhoProps) {
   return (
-    <Typography
-      component="h2"
-      variant="subtitle2"
-      {...props}
-      sx={[
-        {
-          minWidth: 0,
-          fontWeight: 600,
-        },
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
+    <Box
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        gap: espaco.md,
+        px: "var(--cartao-padding)",
+        py: "14px",
+        borderBottom: `1px solid ${cor.contornoVariante}`,
+        ...tipo.corpoMedio,
+        ...tabular,
+        color: cor.naSuperficieVariante,
+      }}
     >
+      <Box sx={{ flex: "1 1 0", minWidth: 0, display: "grid", gap: "2px" }}>
+        <Box component={Nivel} sx={{ ...tipo.tituloGrande, color: cor.naSuperficie }}>
+          {titulo}
+        </Box>
+        {detalhe && <span>{detalhe}</span>}
+      </Box>
       {children}
-    </Typography>
-  );
-}
-
-export type CartaoConteudoProps = Omit<CardContentProps, "className">;
-
-/** Conteúdo do cartão em coluna, sem padding duplicado. */
-export function CartaoConteudo({ sx, ...props }: CartaoConteudoProps) {
-  return (
-    <CardContent
-      {...props}
-      sx={[
-        {
-          padding: 0,
-          display: "flex",
-          flexDirection: "column",
-          gap: 2,
-          "&:last-child": { paddingBottom: 0 },
-        },
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
-    />
-  );
-}
-
-export type CartaoAcoesProps = Omit<CardActionsProps, "className">;
-
-/** Ações do cartão, alinhadas à direita e sem espaçamento duplicado. */
-export function CartaoAcoes({ sx, ...props }: CartaoAcoesProps) {
-  return (
-    <CardActions
-      disableSpacing
-      {...props}
-      sx={[
-        {
-          padding: 0,
-          gap: 1,
-          flexWrap: "wrap",
-          justifyContent: "flex-end",
-        },
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
-    />
+    </Box>
   );
 }
