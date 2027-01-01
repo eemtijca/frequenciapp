@@ -1,7 +1,7 @@
 "use client";
 
 // Busca com Autocomplete, filtro sem acento e sem caixa, teclado e lista acessível.
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useReducer, useState } from "react";
 import Autocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
@@ -56,6 +56,10 @@ export function SelecionarBuscavel({
   const [aberta, setAberta] = useState(false);
   const aceitaToque = useAceitaToque(aberta);
   const texto = edicao?.chave === chaveSelecionada ? edicao.texto : rotuloSelecionado;
+  // O MUI zera o destaque no primeiro redesenho depois de abrir ou filtrar a lista. Redesenhar logo
+  // evita que ela volte ao topo quando a pessoa já está percorrendo as opções.
+  const [, redesenhar] = useReducer((vez: number) => vez + 1, 0);
+  useEffect(() => redesenhar(), [aberta, texto]);
   // No repouso o próprio valor do combobox já anuncia a seleção.
   const descreverSelecao =
     mostrarRotuloSelecionado && rotuloSelecionado !== "" && texto !== rotuloSelecionado;

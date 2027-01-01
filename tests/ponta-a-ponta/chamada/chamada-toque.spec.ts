@@ -1,7 +1,7 @@
 // Marcas F e P da Chamada pelo ponto da tela: o toque e o clique longo do mouse alternam a falta.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
-import { abrirChamada, aguardarHidratacao } from "../helpers/pagina";
+import { abrirChamada, abrirDiaSeResumo, aguardarHidratacao } from "../helpers/pagina";
 
 test.use({ serviceWorkers: "block" });
 test.beforeAll(criarMassaE2E);
@@ -103,6 +103,7 @@ test.describe("toque", () => {
     await page.setViewportSize({ width: 412, height: 420 });
     await page.goto("/?visao=saidas");
     await aguardarHidratacao(page);
+    await abrirDiaSeResumo(page);
     const campo = page.locator("#saida-aluno");
     const ponto = await centro(campo);
     await toqueDuplo(page, ponto);

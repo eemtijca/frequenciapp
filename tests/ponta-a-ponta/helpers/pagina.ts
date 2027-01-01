@@ -75,6 +75,8 @@ export async function abrirDiaSeResumo(page: Page): Promise<void> {
   if (!rotulo.startsWith("Resumo da semana")) return;
   await escolherDataNoPeriodo(page, "Resumo da semana", diaDeChamada());
   await expect(page.getByRole("region", { name: "Resumo da semana", exact: true })).toBeHidden();
+  // O calendário ainda cobre a tela enquanto some, e um toque por coordenadas cairia nele.
+  await expect(page.getByRole("group", { name: /^Dias de /, includeHidden: true })).toHaveCount(0);
 }
 
 /** O rail pode remontar ao trocar de nível; aguarda a detecção estabilizar antes do ramo móvel. */
