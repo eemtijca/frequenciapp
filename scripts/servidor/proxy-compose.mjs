@@ -5,6 +5,10 @@ import { pathToFileURL } from "node:url";
 
 const CAMADA_PROXY_HOST = "compose.servidor-proxy-host.yml";
 const CAMADA_SERVIDOR = "compose.servidor.yml";
+const PONTES_LOOPBACK = Object.freeze({
+  "prometheus-ui": 9090,
+  "grafana-ui": 3000,
+});
 
 export function portaProxyValida(valor) {
   const texto = String(valor ?? "");
@@ -149,13 +153,16 @@ export function validarModeloProxy(modelo, proxy, { app = "app", db = "db" } = {
     if (servico.network_mode === "host") {
       throw new Error("Nenhum serviço do Compose pode usar a rede do host no modo sistema.");
     }
+    const destino = Object.hasOwn(PONTES_LOOPBACK, nome) ? PONTES_LOOPBACK[nome] : null;
     if (
       servico.ports?.length &&
-      (nome !== "prometheus-ui" ||
-        !bindLoopback(servico.ports, 9090) ||
+      (destino === null ||
+        !bindLoopback(servico.ports, destino) ||
         Number(servico.ports[0].published) === proxy.porta)
     ) {
-      throw new Error("Apenas o painel do Prometheus pode ter outra publicação no loopback.");
+      throw new Error(
+        "Apenas os painéis do Prometheus e do Grafana podem ter outra publicação no loopback.",
+      );
     }
   }
 }

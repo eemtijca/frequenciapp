@@ -203,6 +203,7 @@ jobs:
         env:
           CONTA_EMAIL: demo@escola.exemplo
           DIRECT_URL: postgresql://frequencia:frequencia@localhost:5432/frequencia
+          SEED_ANO: "2026"
           SEED_PERFIL: leve
         run: pnpm run seed
 

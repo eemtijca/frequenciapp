@@ -3153,7 +3153,13 @@ describe("adoção explícita da manutenção", () => {
   function dublarAlvoAdotado(
     raiz,
     alvo,
-    { pgdata = "/var/lib/postgresql/data", pgdataReal = pgdata, schema = "public" } = {},
+    {
+      pgdata = "/var/lib/postgresql/data",
+      pgdataReal = pgdata,
+      schema = "public",
+      arquivos = ["compose.yml", "compose.servidor.yml", "compose.servidor-caddy.yml"],
+      ajustarModelo = () => {},
+    } = {},
   ) {
     const modelo = modeloComposeLegado();
     modelo.name = alvo.projeto;
@@ -3163,6 +3169,7 @@ describe("adoção explícita da manutenção", () => {
     const ambienteApp = { DATABASE_URL: url, DIRECT_URL: url };
     if (schema !== "public") ambienteApp.DATABASE_SCHEMA = schema;
     modelo.services.app.environment = ambienteApp;
+    ajustarModelo(modelo);
     containers[0].Id = "a".repeat(64);
     containers[0].Config.Env = Object.entries(ambienteApp).map(
       ([chave, valor]) => `${chave}=${valor}`,
@@ -3176,11 +3183,7 @@ describe("adoção explícita da manutenção", () => {
         "com.docker.compose.project": alvo.projeto,
         "com.docker.compose.project.working_dir": alvo.diretorioCompose,
         "com.docker.compose.project.environment_file": `${alvo.diretorioConfig}/app.env,${alvo.diretorioConfig}/ops.env`,
-        "com.docker.compose.project.config_files": [
-          "compose.yml",
-          "compose.servidor.yml",
-          "compose.servidor-caddy.yml",
-        ]
+        "com.docker.compose.project.config_files": arquivos
           .map((arquivo) => path.join(alvo.diretorioCompose, arquivo))
           .join(","),
         "com.docker.compose.config-hash": hashBanco,
@@ -3230,6 +3233,93 @@ describe("adoção explícita da manutenção", () => {
       consultas: () => provas.length,
     };
   }
+
+  it("preserva os overlays de logs no par adotado e valida as pontes no modo sistema", () => {
+    const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
+    const inicial = dublarAlvoAdotado(raiz, alvo);
+    const publicadoInicial = executarCli(argumentosExecutor(["--config", config]), inicial.deps);
+    assert.equal(publicadoInicial.codigo, 0, JSON.stringify(publicadoInicial.json?.erros));
+
+    const arquivos = [
+      "compose.yml",
+      "compose.servidor.yml",
+      "compose.servidor-proxy-host.yml",
+      "compose.observabilidade.yml",
+      "compose.logs.yml",
+      "compose.logs-proxy-host.yml",
+    ];
+    for (const arquivo of arquivos) {
+      const caminho = path.join(alvo.diretorioCompose, arquivo);
+      if (!fs.existsSync(caminho)) escrever(caminho, "services: {}\n", 0o644);
+    }
+    const ops = path.join(alvo.diretorioConfig, "ops.env");
+    fs.appendFileSync(
+      ops,
+      [
+        "PROXY_MODO=sistema",
+        "PROXY_HOST_PORTA=18080",
+        `COMPOSE_ARQUIVOS=${arquivos.join(":")}`,
+        "GRAFANA_PORTA=3901",
+        `GRAFANA_ADMIN_SENHA_ARQUIVO=${path.join(alvo.diretorioConfig, "grafana-admin.password")}`,
+        `GRAFANA_SECRET_KEY_ARQUIVO=${path.join(alvo.diretorioConfig, "grafana-secret.key")}`,
+        `LOGS_PROXY_EXTERNO_DIR=${path.join(alvo.diretorioConfig, "logs-proxy-externo")}`,
+        "",
+      ].join("\n"),
+    );
+    const atualizado = dublarAlvoAdotado(raiz, alvo, {
+      arquivos,
+      ajustarModelo(modelo) {
+        modelo.services.app.ports = [
+          { host_ip: "127.0.0.1", published: "18080", target: 3000, protocol: "tcp" },
+        ];
+        modelo.services["prometheus-ui"] = {
+          ports: [{ host_ip: "127.0.0.1", published: "9090", target: 9090, protocol: "tcp" }],
+        };
+        modelo.services["grafana-ui"] = {
+          ports: [{ host_ip: "127.0.0.1", published: "3901", target: 3000, protocol: "tcp" }],
+        };
+      },
+    });
+
+    const chamadasAntesDaPrevia = atualizado.chamadas.length;
+    const previa = executarCli(
+      ["executor", "--modo-teste", "--json", "--simular", "--config", config, "--somente-config"],
+      atualizado.deps,
+    );
+    assert.equal(previa.codigo, 0, JSON.stringify(previa.json?.erros));
+    assert.deepEqual(previa.json.etapas[0].detalhes.configuracao.arquivosCompose, arquivos);
+    assert.equal(atualizado.chamadas.length, chamadasAntesDaPrevia);
+    assert.equal(
+      atualizado.chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+
+    const rotas = caminhosExecutor(raiz, alvo);
+    const versaoAnterior = path.basename(fs.realpathSync(rotas.atual));
+    const publicacao = executarCli(
+      argumentosExecutor(["--config", config, "--somente-config"]),
+      atualizado.deps,
+    );
+    assert.equal(publicacao.codigo, 0, JSON.stringify(publicacao.json?.erros));
+    assert.notEqual(path.basename(fs.realpathSync(rotas.atual)), versaoAnterior);
+    const ativo = JSON.parse(fs.readFileSync(rotas.atualConfig, "utf8"));
+    assert.deepEqual(ativo.arquivosCompose, arquivos);
+    const chamadaModelo = atualizado.chamadas.find(
+      ({ comando, argumentos }) =>
+        comando === "docker" &&
+        argumentos[0] === "compose" &&
+        argumentos.includes("config") &&
+        argumentos.includes("--profile") &&
+        argumentos.includes("*"),
+    );
+    assert.ok(chamadaModelo, "o executor deve renderizar o modelo com todos os perfis");
+    for (const arquivo of arquivos) {
+      assert.ok(
+        chamadaModelo.argumentos.includes(path.join(alvo.diretorioCompose, arquivo)),
+        `o modelo do executor deve incluir ${arquivo}`,
+      );
+    }
+  });
 
   it("publica somente o par do projeto adotado e recusa divergência do modelo db", () => {
     const { raiz, caminhos, config, adocaoManutencao: alvo } = alvoExistente();
