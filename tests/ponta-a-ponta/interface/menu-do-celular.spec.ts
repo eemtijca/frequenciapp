@@ -6,6 +6,7 @@ import { CHAVE_NAVEGACAO } from "@/theme/preferencia-navegacao";
 import { entrarAdmin } from "../helpers/auth";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import {
+  abrirDiaSeResumo,
   abrirFolhaMais,
   abrirMenuConta,
   abrirNavegacao,
@@ -215,6 +216,7 @@ test.describe("na Chamada", () => {
     await entrarAdmin(page);
     await abrirMenu(page);
     await itemDoMenu(page, "Chamada").click();
+    await abrirDiaSeResumo(page);
     const chamada = page.getByRole("region", { name: "Fazer chamada", exact: true });
     await liberarSabadoSeNecessario(chamada);
     const aluno = chamada.getByRole("button", {
