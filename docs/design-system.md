@@ -277,7 +277,7 @@ Regras de composição:
 
 - Uma linha com turma e data, a lista de alunos e a barra de salvar. Nada mais vem antes da lista.
 - Turma abre uma janela com as turmas agrupadas por série, cada uma com a situação do dia. Data abre o calendário, com um ponto nos dias salvos. Não há setas de dia.
-- O topo da lista fica preso na rolagem, com a contagem, a barra de proporção e o botão Resumo, que abre os filtros.
+- O topo da lista fica preso na rolagem, com a contagem, a barra de proporção e o botão Resumo, que abre os filtros. As linhas passam por trás dele e da barra de salvar, então nada dentro delas define `z-index`.
 - Linhas de 52 px com número, nome, P e F. A partir de 768 px, os alunos ficam em duas colunas, com a numeração descendo a primeira.
 - A marca usa `aria-pressed`. O alvo mínimo é 48 dp. O desistente aparece por extenso, sem marcação.
 - O cartão da justificativa abre abaixo do aluno. A lista de motivos só abre por um toque nela.
