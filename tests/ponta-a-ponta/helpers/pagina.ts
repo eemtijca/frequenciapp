@@ -507,6 +507,8 @@ export async function abrirNotificacoes(page: Page): Promise<void> {
 export async function abrirInfrequenciaPorPeriodo(page: Page): Promise<Locator> {
   const quadro = page.getByRole("region", { name: "Infrequência personalizada", exact: true });
   await quadro.getByRole("button", { name: "Infrequência por período", exact: true }).click();
+  // Antes do fim da abertura, o toque pode se perder e a rolagem move só o miolo recortado.
+  await expect(quadro.locator(".MuiCollapse-root").first()).toHaveClass(/MuiCollapse-entered/);
   await expect(quadro.getByRole("button", { name: "Gerar gráfico", exact: true })).toBeVisible();
   return quadro;
 }
