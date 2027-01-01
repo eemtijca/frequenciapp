@@ -6,6 +6,7 @@ import pg from "pg";
 import "dotenv/config";
 import { resolverSchema, selecionarSchema } from "../../src/infra/schema-postgres.mjs";
 import { hashear } from "../administracao/senha.mjs";
+import { anoDaSemente, diaDaEscola, diasLetivos, diasSemAula } from "./calendario.mjs";
 
 const email = process.env.CONTA_EMAIL?.trim().toLowerCase();
 const semente = Number(process.env.SEED_SEMENTE ?? 202602);
@@ -19,11 +20,8 @@ const alunosFixo = process.env.SEED_ALUNOS ? Number(process.env.SEED_ALUNOS) : n
 const diasLimite = Number(process.env.SEED_DIAS ?? PERFIS[perfil]?.dias ?? 0);
 const limpar = (process.env.SEED_LIMPAR ?? "").trim().toLowerCase() === "true";
 const apenasLimpar = (process.env.SEED_APENAS_LIMPAR ?? "").trim().toLowerCase() === "true";
-const hoje = new Date();
-const anoCorrente = hoje.getFullYear();
-// Antes do primeiro dia letivo, como em janeiro, a semente simula o ano anterior.
-const anoPadrao = diasLetivos(anoCorrente, hoje).length > 0 ? anoCorrente : anoCorrente - 1;
-const ano = Number(process.env.SEED_ANO ?? anoPadrao);
+const hoje = diaDaEscola(new Date(), process.env.TZ_APP ?? "America/Fortaleza");
+const ano = Number(process.env.SEED_ANO ?? anoDaSemente(hoje));
 const senhaDiretor = process.env.SEED_SENHA_DIRETOR ?? "DiretorFrequencia2026";
 
 if (!email) {
@@ -225,12 +223,6 @@ const JUSTIFICATIVAS_ENTRADA = [
   "Atendimento na secretaria",
 ];
 
-function formatarDia(data) {
-  return `${data.getUTCFullYear()}-${String(data.getUTCMonth() + 1).padStart(2, "0")}-${String(
-    data.getUTCDate(),
-  ).padStart(2, "0")}`;
-}
-
 function dataCivil(texto) {
   const [a, m, d] = texto.split("-").map(Number);
   return new Date(Date.UTC(a, m - 1, d));
@@ -261,75 +253,6 @@ function valorEstavel(chave) {
   a = Math.imul(a ^ (a >>> 15), 1 | a);
   a = (a + Math.imul(a ^ (a >>> 7), 61 | a)) ^ a;
   return ((a ^ (a >>> 14)) >>> 0) / 4294967296;
-}
-
-/** Domingo de Páscoa (algoritmo de Meeus/Jones/Butcher). */
-function pascoa(anoBase) {
-  const a = anoBase % 19;
-  const b = Math.floor(anoBase / 100);
-  const c = anoBase % 100;
-  const d = Math.floor(b / 4);
-  const e = b % 4;
-  const f = Math.floor((b + 8) / 25);
-  const g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - d - g + 15) % 30;
-  const i = Math.floor(c / 4);
-  const k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const mes = Math.floor((h + l - 7 * m + 114) / 31);
-  const dia = ((h + l - 7 * m + 114) % 31) + 1;
-  return new Date(Date.UTC(anoBase, mes - 1, dia));
-}
-
-function somarDias(data, dias) {
-  const copia = new Date(data.getTime());
-  copia.setUTCDate(copia.getUTCDate() + dias);
-  return copia;
-}
-
-/** Feriados e recessos considerados no ano letivo sintético. */
-function diasSemAula(anoBase) {
-  const mapa = new Map();
-  const registrar = (data, nome) => mapa.set(formatarDia(data), nome);
-  registrar(new Date(Date.UTC(anoBase, 0, 1)), "Confraternização Universal");
-  registrar(new Date(Date.UTC(anoBase, 2, 25)), "Data Magna do Ceará");
-  const domingoPascoa = pascoa(anoBase);
-  registrar(somarDias(domingoPascoa, -48), "Segunda-feira de Carnaval");
-  registrar(somarDias(domingoPascoa, -47), "Terça-feira de Carnaval");
-  registrar(somarDias(domingoPascoa, -2), "Sexta-feira Santa");
-  registrar(new Date(Date.UTC(anoBase, 3, 21)), "Tiradentes");
-  registrar(new Date(Date.UTC(anoBase, 4, 1)), "Dia do Trabalho");
-  registrar(somarDias(domingoPascoa, 60), "Corpus Christi");
-  registrar(new Date(Date.UTC(anoBase, 5, 24)), "São João");
-  registrar(new Date(Date.UTC(anoBase, 8, 7)), "Independência");
-  registrar(new Date(Date.UTC(anoBase, 9, 12)), "Nossa Senhora Aparecida");
-  registrar(new Date(Date.UTC(anoBase, 10, 2)), "Finados");
-  registrar(new Date(Date.UTC(anoBase, 10, 15)), "Proclamação da República");
-  registrar(new Date(Date.UTC(anoBase, 10, 20)), "Consciência Negra");
-  registrar(new Date(Date.UTC(anoBase, 11, 25)), "Natal");
-  // Recesso de julho: duas semanas e meia sem aula.
-  for (let dia = 1; dia <= 19; dia += 1) {
-    registrar(new Date(Date.UTC(anoBase, 6, dia)), "Recesso de julho");
-  }
-  return mapa;
-}
-
-/** Dias letivos do ano corrente, do início do ano até hoje, sem os sem-aula. */
-function diasLetivos(anoBase, hoje) {
-  const semAula = diasSemAula(anoBase);
-  const dias = [];
-  const data = new Date(Date.UTC(anoBase, 1, 1));
-  const limite = new Date(Date.UTC(anoBase, 11, 20));
-  while (data <= limite) {
-    const diaSemana = data.getUTCDay();
-    const texto = formatarDia(data);
-    if (diaSemana !== 0 && diaSemana !== 6 && !semAula.has(texto) && data <= hoje) {
-      dias.push(texto);
-    }
-    data.setUTCDate(data.getUTCDate() + 1);
-  }
-  return dias;
 }
 
 function escolherPeso(itens, valor) {

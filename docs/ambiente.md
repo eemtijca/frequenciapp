@@ -175,7 +175,7 @@ As imagens Node e Playwright são fixas por digest. O subcomando `servidor` mont
 
 ## Semente de demonstração
 
-`pnpm run seed` simula um ano letivo de uso para a conta de coordenação existente: nove turmas (1º ao 3º ano, A a C), 35 a 50 alunos por turma, grade de tempo integral com nove aulas, chamadas e faltas em cauda longa (com crônicos, episódios e justificativas), saídas, entradas, frequências parciais, feriados e recessos do calendário e dois diretores de turma de exemplo. É determinística, idempotente e usa apenas nomes sintéticos.
+`pnpm run seed` simula um ano letivo de uso para a conta de coordenação existente: nove turmas (1º ao 3º ano, A a C), 35 a 50 alunos por turma, grade de tempo integral com nove aulas, chamadas e faltas em cauda longa (com crônicos, episódios e justificativas), saídas, entradas, frequências parciais, feriados e recessos do calendário e dois diretores de turma de exemplo. É determinística, idempotente e usa apenas nomes sintéticos. O último dia simulado é o corrente no fuso de `TZ_APP`.
 
 | Variável             | Padrão                  | Papel                                                                                 |
 | -------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
