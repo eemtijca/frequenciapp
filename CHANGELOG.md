@@ -235,6 +235,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Corrigido
 
+- Nas listas com busca, como a de alunos em Saídas, o destaque e a rolagem não voltam mais ao topo sozinhos logo depois de abrir ou filtrar.
 - Ao rolar a Chamada, o alerta de faltas passa por trás da contagem e da barra de salvar, em vez de cobrir os botões Resumo e Editar.
 - A semente de demonstração deixa de falhar em janeiro: antes do primeiro dia letivo, ela simula o ano anterior. Rodada à noite, ela também não cria mais as chamadas do dia seguinte.
 - O validador do Compose no modo `PROXY_MODO=sistema` aceita a ponte `grafana-ui` em loopback para `grafana:3000`, com porta válida diferente de `PROXY_HOST_PORTA`, e continua recusando publicações públicas, múltiplas portas e qualquer outro serviço com portas. Os overlays `compose.logs.yml` e `compose.logs-proxy-host.yml` podem ser incluídos em `COMPOSE_ARQUIVOS` e republicados com `instalar.sh executor --somente-config`, preservando os logs correlacionados nas atualizações seguintes.
