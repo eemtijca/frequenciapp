@@ -16,6 +16,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - A folha de frequência do modo Mês segue o modelo mensal da escola, só com os dias de chamada, e pode ser baixada de uma turma ou de todas, em um ZIP. Inclui quem foi desativado depois de estar em alguma chamada do mês, avisa dia letivo sem chamada e pede confirmação para mês aberto. A decisão está na [ADR-109](docs/adr/109-folha-mensal-sob-demanda.md).
 
+- No celular, cada aparelho pode trocar a barra inferior pelo menu lateral do computador, em Navegação, no menu da conta. A barra inferior continua como padrão. A decisão está na [ADR-116](docs/adr/116-menu-lateral-opcional-no-celular.md).
+
 - O menu da conta ganha Tamanho do conteúdo, com quatro escalas e preferência guardada no navegador, e reúne também tema e animações. No celular ele abre como janela. Em Minhas turmas, essas opções ficam no menu Aparência.
 
 - O [Gerador de horários](docs/operacao.md#gerador-de-horários) em Mais distribui as aulas por turma e professor, respeita disponibilidades e cargas, aceita aulas fixas e exporta a grade. A administração pode liberar o rascunho à coordenação e publicar com data de início, preservando o histórico da Chamada. A decisão está na [ADR-110](docs/adr/110-gerador-de-horarios.md).
@@ -233,6 +235,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Corrigido
 
+- Ao rolar a Chamada, o alerta de faltas passa por trás da contagem e da barra de salvar, em vez de cobrir os botões Resumo e Editar.
+- A semente de demonstração deixa de falhar em janeiro: antes do primeiro dia letivo, ela simula o ano anterior. Rodada à noite, ela também não cria mais as chamadas do dia seguinte.
 - O validador do Compose no modo `PROXY_MODO=sistema` aceita a ponte `grafana-ui` em loopback para `grafana:3000`, com porta válida diferente de `PROXY_HOST_PORTA`, e continua recusando publicações públicas, múltiplas portas e qualquer outro serviço com portas. Os overlays `compose.logs.yml` e `compose.logs-proxy-host.yml` podem ser incluídos em `COMPOSE_ARQUIVOS` e republicados com `instalar.sh executor --somente-config`, preservando os logs correlacionados nas atualizações seguintes.
 - Uma resposta que não veio do aplicativo, como a página de entrada de uma rede sem fio, conta como falta de conexão e deixa de abrir a tela vazia.
 - Quando outra pessoa salva a mesma chamada antes, o rascunho deste aparelho deixa de assumir a versão nova. Reabrir a turma volta a avisar do conflito, em vez de permitir salvar por cima.

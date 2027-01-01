@@ -175,14 +175,14 @@ As imagens Node e Playwright são fixas por digest. O subcomando `servidor` mont
 
 ## Semente de demonstração
 
-`pnpm run seed` simula um ano letivo de uso para a conta de coordenação existente: nove turmas (1º ao 3º ano, A a C), 35 a 50 alunos por turma, grade de tempo integral com nove aulas, chamadas e faltas em cauda longa (com crônicos, episódios e justificativas), saídas, entradas, frequências parciais, feriados e recessos do calendário e dois diretores de turma de exemplo. É determinística, idempotente e usa apenas nomes sintéticos.
+`pnpm run seed` simula um ano letivo de uso para a conta de coordenação existente: nove turmas (1º ao 3º ano, A a C), 35 a 50 alunos por turma, grade de tempo integral com nove aulas, chamadas e faltas em cauda longa (com crônicos, episódios e justificativas), saídas, entradas, frequências parciais, feriados e recessos do calendário e dois diretores de turma de exemplo. É determinística, idempotente e usa apenas nomes sintéticos. O último dia simulado é o corrente no fuso de `TZ_APP`.
 
 | Variável             | Padrão                  | Papel                                                                                 |
 | -------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
 | `SEED_PERFIL`        | `padrao`                | `leve` (40 dias e 6 aulas), `padrao` (ano completo) ou `pesado` (mais movimentações). |
 | `SEED_ALUNOS`        | variação de 35 a 50     | Fixa a quantidade de alunos por turma (20 a 60).                                      |
 | `SEED_DIAS`          | `0`                     | Limita aos últimos N dias letivos; `0` usa o ano completo até hoje.                   |
-| `SEED_ANO`           | ano corrente            | Ano letivo simulado.                                                                  |
+| `SEED_ANO`           | ano corrente            | Ano letivo simulado. Antes do primeiro dia letivo, o padrão é o ano anterior.         |
 | `SEED_SEMENTE`       | `202602`                | Semente do gerador pseudoaleatório.                                                   |
 | `SEED_SENHA_DIRETOR` | `DiretorFrequencia2026` | Palavra-chave dos diretores de exemplo.                                               |
 | `SEED_LIMPAR`        | `false`                 | Remove a massa anterior da semente antes de aplicar.                                  |

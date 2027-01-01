@@ -7,6 +7,7 @@ import { ProvedorTransicaoSessao } from "@/components/entrada/transicao-sessao";
 import { ProvedorAvisos } from "@/components/ui/mui/avisos";
 import { CORES_NAVEGADOR } from "@/theme/paleta";
 import { iniciarAnimacoes } from "@/theme/preferencia-animacoes";
+import { iniciarNavegacao } from "@/theme/preferencia-navegacao";
 import { ProvedorTema } from "@/theme/provedor-tema";
 
 const fonteInterface = Instrument_Sans({
@@ -91,7 +92,10 @@ export default async function LayoutRaiz({
           modeStorageKey="theme"
           nonce={nonce}
         />
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: iniciarAnimacoes }} />
+        <script
+          nonce={nonce}
+          dangerouslySetInnerHTML={{ __html: `${iniciarAnimacoes}\n${iniciarNavegacao}` }}
+        />
         <ProvedorTema nonce={nonce}>
           <ProvedorTransicaoSessao>{children}</ProvedorTransicaoSessao>
           <ProvedorAvisos />

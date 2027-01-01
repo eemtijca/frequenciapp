@@ -1,10 +1,12 @@
 "use client";
 
-// Tema, animações e tamanho do conteúdo, iguais no menu da conta e na tela do diretor.
+// Tema, animações e tamanho do conteúdo, iguais no menu da conta e na tela do diretor. A conta
+// aberta no celular também escolhe a navegação.
 import { useId, useSyncExternalStore, type KeyboardEvent } from "react";
 import Box from "@mui/material/Box";
 import MenuItem from "@mui/material/MenuItem";
 import { useColorScheme } from "@mui/material/styles";
+import { useNavegacaoDoAparelho } from "@/components/layout/navegacao-do-aparelho";
 import { NIVEIS_ZOOM, useZoomDaTela } from "@/components/layout/preferencia-zoom";
 import { ESTILO_TRILHO, estiloOpcaoDoTrilho } from "@/components/ui/mui/trilho";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
@@ -89,9 +91,14 @@ const ANIMACOES = [
 
 const TAMANHOS = NIVEIS_ZOOM.map((nivel) => ({ valor: nivel, rotulo: `${nivel}%` }));
 
+const NAVEGACOES = [
+  { valor: "barra", rotulo: "Barra inferior" },
+  { valor: "lateral", rotulo: "Menu lateral" },
+] as const;
+
 const assinarMontagem = () => () => undefined;
 
-export function PreferenciasAparencia() {
+export function PreferenciasAparencia({ comNavegacao = false }: { comNavegacao?: boolean }) {
   const { mode, setMode } = useColorScheme();
   // O tema só é conhecido depois da montagem: evita divergência de hidratação.
   const montado = useSyncExternalStore(
@@ -101,6 +108,7 @@ export function PreferenciasAparencia() {
   );
   const { modo, definirModo } = useAnimacoesDaInterface();
   const { zoom, definirZoom } = useZoomDaTela();
+  const { navegacao, definirNavegacao } = useNavegacaoDoAparelho();
   return (
     <Box sx={{ display: "grid", gap: espaco.md }}>
       <Preferencia
@@ -121,6 +129,14 @@ export function PreferenciasAparencia() {
         valor={zoom}
         onEscolher={definirZoom}
       />
+      {comNavegacao ? (
+        <Preferencia
+          rotulo="Navegação"
+          opcoes={NAVEGACOES}
+          valor={navegacao}
+          onEscolher={definirNavegacao}
+        />
+      ) : null}
     </Box>
   );
 }

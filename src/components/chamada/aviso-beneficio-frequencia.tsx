@@ -44,8 +44,6 @@ export function AvisoBeneficioFrequencia({ nome, alertas }: Props) {
         icone={<Simbolo nome="warning" sx={{ color: "inherit" }} />}
         onClick={(evento) => setAncora(evento.currentTarget)}
         sx={(theme) => ({
-          position: "relative",
-          zIndex: 10,
           minWidth: 32,
           minHeight: 32,
           borderRadius: "999px",

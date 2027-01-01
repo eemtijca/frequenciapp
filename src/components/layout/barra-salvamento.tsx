@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import Box from "@mui/material/Box";
 import { faixaDoConteudo, type LarguraConteudo } from "@/components/layout/layout-conteudo";
 import { publicarAltura } from "@/lib/publicar-altura";
-import { TOKENS_LAYOUT } from "@/theme/layout";
+import { ESPACO_DA_BARRA_INFERIOR } from "@/theme/layout";
+import { COM_MENU_LATERAL } from "@/theme/preferencia-navegacao";
 import { cor, tabular, tipo } from "@/theme/sistema";
 
 /** Os avisos flutuantes e o foco da tela ficam acima desta altura. */
@@ -19,6 +20,8 @@ function publicarAlturaDaBarra(barra: HTMLElement | null) {
     }
   });
 }
+
+const FIM_DA_TELA = `calc(${ESPACO_DA_BARRA_INFERIOR} / var(--zoom-tela, 1))`;
 
 interface Props {
   rotulo?: string;
@@ -44,11 +47,22 @@ export function BarraSalvamento({
       sx={{
         position: "sticky",
         // No celular, encosta na navegação inferior, que flutua sobre a tela.
-        bottom: { xs: `calc(${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1))`, lg: 0 },
+        bottom: { xs: FIM_DA_TELA, lg: 0 },
         zIndex: 4,
         mt: "auto",
         borderTop: `1px solid ${cor.contornoVariante}`,
         bgcolor: cor.fundoCartao,
+        // Com o menu lateral, o fundo desce até a borda do aparelho e cobre a área segura.
+        [`${COM_MENU_LATERAL}::after`]: {
+          content: '""',
+          display: { lg: "none" },
+          position: "absolute",
+          top: "100%",
+          left: 0,
+          right: 0,
+          height: FIM_DA_TELA,
+          bgcolor: "inherit",
+        },
       }}
     >
       <Box

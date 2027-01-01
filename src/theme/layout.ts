@@ -24,6 +24,8 @@ export const TOKENS_LAYOUT = {
   },
   /** Trilho lateral permanente do desktop. */
   gaveta: 240,
+  /** A janela do menu lateral no celular, limitada a 84% da tela. */
+  gavetaCelular: 304,
   barra: {
     celular: 56,
     desktop: 64,
@@ -71,6 +73,9 @@ export const TOKENS_LAYOUT = {
   },
   espacamentos: [4, 8, 12, 16, 24, 32],
 } as const;
+
+/** O que cada tela do celular reserva no fim. Com o menu lateral, a raiz troca este valor. */
+export const ESPACO_DA_BARRA_INFERIOR = `var(--barra-inferior, ${TOKENS_LAYOUT.barra.inferior}px)`;
 
 // Folgas em pixels entre blocos, sem alterar a escala interna dos controles.
 export const ESPACO_COMPOSICAO = {

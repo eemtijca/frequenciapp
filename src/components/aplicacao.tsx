@@ -56,6 +56,7 @@ import {
 import { BarraTopo } from "@/components/layout/barra-topo";
 import { MenuLateral } from "@/components/layout/menu-lateral";
 import { BarraInferiorMobile, type ItemBarraInferior } from "@/components/layout/barra-inferior";
+import { BotaoDoMenu, MenuDoCelular } from "@/components/layout/menu-do-celular";
 import { estiloZoomDaTela, useZoomDaTela } from "@/components/layout/preferencia-zoom";
 import {
   CATALOGO_CADASTROS,
@@ -89,7 +90,8 @@ import DialogoSenha from "@/components/conta/dialogo-senha";
 import DialogoNotificacoes from "@/components/conta/dialogo-notificacoes";
 import DialogoSobre from "@/components/dialogo-sobre";
 import RegistroPwa from "@/components/pwa/registro-pwa";
-import { TOKENS_LAYOUT } from "@/theme/layout";
+import { ESPACO_DA_BARRA_INFERIOR, TOKENS_LAYOUT } from "@/theme/layout";
+import { COM_MENU_LATERAL } from "@/theme/preferencia-navegacao";
 import { IndicadorDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { LimiteLeituraDaVisao, QuadroDasVisoes } from "@/components/layout/quadro-das-visoes";
 import { Simbolo } from "./ui/mui/simbolo";
@@ -282,12 +284,13 @@ export default function Aplicacao({
   const [configuracaoPendente, setConfiguracaoPendente] = useState(false);
   const [saidaComPendencia, setSaidaComPendencia] = useState(false);
   const [navegacaoPendente, setNavegacaoPendente] = useState<DestinoNavegacao | null>(null);
-  const [folhaMaisAberta, setFolhaMaisAberta] = useState(false);
+  // Navegação aberta por cima da tela do celular: a folha Mais ou o menu lateral.
+  const [menuAberto, setMenuAberto] = useState<"mais" | "lateral" | null>(null);
   const [senhaAberta, setSenhaAberta] = useState(false);
   const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
   const [sobreAberto, setSobreAberto] = useState(false);
   const gatilhoMaisRef = useRef<HTMLButtonElement | null>(null);
-  const origemFolhaMaisRef = useRef<HTMLButtonElement | null>(null);
+  const origemMenuRef = useRef<HTMLButtonElement | null>(null);
   const origemDialogoRef = useRef<HTMLElement | null>(null);
   const destinoConfirmadoRef = useRef<DestinoNavegacao | null>(null);
   const destinoAguardadoRef = useRef<DestinoNavegacao | null>(null);
@@ -446,11 +449,11 @@ export default function Aplicacao({
     ],
   );
 
-  function abrirFolhaMais(gatilho: HTMLButtonElement | null) {
-    origemFolhaMaisRef.current = gatilho;
+  function abrirMenu(qual: "mais" | "lateral", gatilho: HTMLButtonElement | null) {
+    origemMenuRef.current = gatilho;
     if (!destinoEmTrocaRef.current) destinoAguardadoRef.current = null;
     raizRef.current?.setAttribute("data-gaveta-aberta", "");
-    setFolhaMaisAberta(true);
+    setMenuAberto(qual);
   }
 
   function escolherDaFolha(destino: DestinoFolhaMais) {
@@ -458,13 +461,13 @@ export default function Aplicacao({
     // Cada acionamento reaplica o alvo, inclusive após mudar o dia dentro da Chamada.
     const pedido =
       "alvoChamada" in destino ? { ...destino, alvoChamada: { ...destino.alvoChamada } } : destino;
-    escolherDestino(pedido, { focar: true, daFolha: true });
+    escolherDestino(pedido, { focar: true, doMenu: true });
   }
 
-  function aoFecharFolha(porPonteiro: boolean) {
+  function aoFecharMenu(porPonteiro: boolean) {
     raizRef.current?.removeAttribute("data-gaveta-aberta");
-    const gatilho = origemFolhaMaisRef.current;
-    origemFolhaMaisRef.current = null;
+    const gatilho = origemMenuRef.current;
+    origemMenuRef.current = null;
     if (navegacaoPendente) return;
     const destino = destinoAguardadoRef.current;
     if (destino) {
@@ -485,14 +488,14 @@ export default function Aplicacao({
   }
 
   useEffect(() => {
-    if (!folhaMaisAberta) return;
+    if (!menuAberto) return;
     const desktop = window.matchMedia(`(min-width: ${TOKENS_LAYOUT.breakpoints.lg}px)`);
     function aoMudarLargura() {
-      if (desktop.matches) setFolhaMaisAberta(false);
+      if (desktop.matches) setMenuAberto(null);
     }
     desktop.addEventListener("change", aoMudarLargura);
     return () => desktop.removeEventListener("change", aoMudarLargura);
-  }, [folhaMaisAberta]);
+  }, [menuAberto]);
 
   const rotuloTurma = useCallback(
     (id: string) => turmas.find((t) => t.id === id)?.rotulo ?? "",
@@ -640,7 +643,7 @@ export default function Aplicacao({
   );
 
   const escolherDestino = useCallback(
-    (destino: DestinoNavegacao, { focar = false, daFolha = false } = {}) => {
+    (destino: DestinoNavegacao, { focar = false, doMenu = false } = {}) => {
       if (!visoes.includes(destino.visao)) return;
       if (
         destino.relatorio !== undefined &&
@@ -652,10 +655,10 @@ export default function Aplicacao({
         avisarInfo("Salve ou descarte o rascunho da Chamada antes de mudar de dia ou turma.");
         return;
       }
-      if (daFolha) setFolhaMaisAberta(false);
+      if (doMenu) setMenuAberto(null);
       if (destino.visao !== visao && visaoComRascunho(visao)) {
-        origemDialogoRef.current = daFolha
-          ? origemFolhaMaisRef.current
+        origemDialogoRef.current = doMenu
+          ? origemMenuRef.current
           : document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
@@ -991,11 +994,11 @@ export default function Aplicacao({
     );
   }
 
-  /** Sem gatilho, a ação veio da folha "Mais", que fecha antes dela. */
+  /** Sem gatilho, a ação veio da folha "Mais" ou do menu do celular, que fecha antes dela. */
   function abrirAcaoConta(acao: AcaoConta, gatilho?: HTMLElement | null) {
     if (gatilho === undefined) {
-      origemDialogoRef.current = origemFolhaMaisRef.current;
-      setFolhaMaisAberta(false);
+      origemDialogoRef.current = origemMenuRef.current;
+      setMenuAberto(null);
     } else origemDialogoRef.current = gatilho;
     if (acao === "notificacoes") setNotificacoesAbertas(true);
     else if (acao === "senha") setSenhaAberta(true);
@@ -1008,6 +1011,20 @@ export default function Aplicacao({
       setSaidaComPendencia(true);
     else void executarSaida();
   }
+
+  const destinosDoMenu = {
+    visoes,
+    relatorios: destinosDoPapel,
+    comBi: podeOperar,
+    atual: {
+      visao,
+      relatorio: visao === "relatorios" ? destinoRelatorios : undefined,
+      cadastro: visao === "gestao" && !emConfiguracoes ? cadastro : undefined,
+      configuracao: emConfigAtiva ? destinoConfiguracoes : undefined,
+    },
+    pendentes: visoes.filter((opcao) => pendencias.includes(opcao) || visaoComRascunho(opcao)),
+  };
+  const comPendencia = pendencias.length > 0 || configuracaoPendente;
 
   return (
     <ProvedorAtualizacao ativo={visao} atualizadoEmInicial={carregadoEm}>
@@ -1023,7 +1040,7 @@ export default function Aplicacao({
             bgcolor: "background.default",
             boxSizing: "border-box",
             paddingTop: "env(safe-area-inset-top, 0px)",
-            paddingBottom: "env(safe-area-inset-bottom, 0px)",
+            paddingBottom: "var(--area-segura-inferior)",
             paddingLeft: "env(safe-area-inset-left, 0px)",
             paddingRight: "env(safe-area-inset-right, 0px)",
           }}
@@ -1056,18 +1073,7 @@ export default function Aplicacao({
           </Box>
 
           <MenuLateral
-            visoes={visoes}
-            relatorios={destinosDoPapel}
-            comBi={podeOperar}
-            atual={{
-              visao,
-              relatorio: visao === "relatorios" ? destinoRelatorios : undefined,
-              cadastro: visao === "gestao" && !emConfiguracoes ? cadastro : undefined,
-              configuracao: emConfigAtiva ? destinoConfiguracoes : undefined,
-            }}
-            pendentes={visoes.filter(
-              (opcao) => pendencias.includes(opcao) || visaoComRascunho(opcao),
-            )}
+            {...destinosDoMenu}
             onEscolher={(destino) => escolherDestino(destino)}
             conta={
               <MenuConta usuario={usuario} movel={false} saindo={saindo} onAcao={abrirAcaoConta} />
@@ -1088,14 +1094,21 @@ export default function Aplicacao({
               largura={larguraDaVisao(visao, emConfiguracoes)}
               zoom={zoom}
               voltar={
-                emConfigAtiva ? (
-                  <BotaoIcone
-                    rotulo="Voltar para Mais"
-                    icone={<Simbolo nome="arrow_back" />}
-                    onClick={(evento) => abrirFolhaMais(evento.currentTarget)}
-                    sx={{ display: { lg: "none" } }}
+                <>
+                  <BotaoDoMenu
+                    aberto={menuAberto === "lateral"}
+                    pendente={comPendencia}
+                    onAbrir={(botao) => abrirMenu("lateral", botao)}
                   />
-                ) : null
+                  {emConfigAtiva ? (
+                    <BotaoIcone
+                      rotulo="Voltar para Mais"
+                      icone={<Simbolo nome="arrow_back" />}
+                      onClick={(evento) => abrirMenu("mais", evento.currentTarget)}
+                      sx={{ display: { lg: "none" }, [COM_MENU_LATERAL]: { display: "none" } }}
+                    />
+                  ) : null}
+                </>
               }
             >
               <BotaoAtualizar fuso={fuso} />
@@ -1180,7 +1193,7 @@ export default function Aplicacao({
                           // O foco nunca para atrás das faixas presas nem do aviso flutuante.
                           scrollPaddingTop:
                             "calc(var(--altura-topo-preso, 0px) / var(--zoom-tela, 1))",
-                          scrollPaddingBottom: `calc((${TOKENS_LAYOUT.barra.inferior}px + var(--altura-barra-salvar, 0px) + var(--altura-avisos, 0px) + 8px) / var(--zoom-tela, 1))`,
+                          scrollPaddingBottom: `calc((${ESPACO_DA_BARRA_INFERIOR} + var(--altura-barra-salvar, 0px) + var(--altura-avisos, 0px) + 8px) / var(--zoom-tela, 1))`,
                           "@media (min-width:1024px)": {
                             scrollbarGutter: "stable",
                           },
@@ -1208,10 +1221,10 @@ export default function Aplicacao({
                         <Box
                           aria-hidden="true"
                           sx={{
-                            // A raiz já desconta a área segura; aqui fica só a navegação.
+                            // A área segura já fica na raiz ou nesta altura, conforme a navegação.
                             display: { xs: "block", lg: "none" },
                             flexShrink: 0,
-                            height: `calc(${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1))`,
+                            height: `calc(${ESPACO_DA_BARRA_INFERIOR} / var(--zoom-tela, 1))`,
                           }}
                         />
                       </Box>
@@ -1229,21 +1242,36 @@ export default function Aplicacao({
             escolherDestino({ visao: alvo }, { focar: true });
             if (alvo === visao) focarTituloAtivo(conteudoRef.current);
           }}
-          maisAberto={folhaMaisAberta}
-          maisPendente={pendencias.length > 0 || configuracaoPendente}
-          aoAbrirMais={() => abrirFolhaMais(gatilhoMaisRef.current)}
+          maisAberto={menuAberto === "mais"}
+          maisPendente={comPendencia}
+          aoAbrirMais={() => abrirMenu("mais", gatilhoMaisRef.current)}
           gatilhoMaisRef={gatilhoMaisRef}
         />
         <FolhaMais
-          aberto={folhaMaisAberta}
-          onFechar={() => setFolhaMaisAberta(false)}
+          aberto={menuAberto === "mais"}
+          onFechar={() => setMenuAberto(null)}
           onEscolher={escolherDaFolha}
           usuario={usuario}
           online={!offline}
           contexto={contextoFolha}
           saindo={saindo}
           onAcaoConta={(acao) => abrirAcaoConta(acao)}
-          onFechado={aoFecharFolha}
+          onFechado={aoFecharMenu}
+        />
+        <MenuDoCelular
+          {...destinosDoMenu}
+          aberto={menuAberto === "lateral"}
+          onFechar={() => setMenuAberto(null)}
+          onFechado={aoFecharMenu}
+          onEscolher={(destino) => escolherDestino(destino, { focar: true, doMenu: true })}
+          conta={
+            <MenuConta
+              usuario={usuario}
+              movel
+              saindo={saindo}
+              onAcao={(acao) => abrirAcaoConta(acao)}
+            />
+          }
         />
 
         <DialogoConfirmacao

@@ -1,7 +1,7 @@
 "use client";
 
-// Menu da conta: aberto pelo rodapé do menu lateral no computador ou pelo cartão da folha
-// "Mais" no celular, com os mesmos itens, preferências e saída.
+// Menu da conta: aberto pelo rodapé do menu lateral no computador ou, no celular, pelo cartão da
+// folha "Mais" ou do menu lateral, com os mesmos itens, preferências e saída.
 import { useId, useRef, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import Menu from "@mui/material/Menu";
@@ -92,10 +92,12 @@ const ESTILO_ITEM = {
 function ItensDaConta({
   usuario,
   saindo,
+  movel = false,
   acionar,
 }: {
   usuario: Identidade;
   saindo: boolean;
+  movel?: boolean;
   acionar: (acao: AcaoConta) => void;
 }) {
   const itens = [
@@ -127,7 +129,7 @@ function ItensDaConta({
         listStyle: "none",
       }}
     >
-      <PreferenciasAparencia />
+      <PreferenciasAparencia comNavegacao={movel} />
     </Box>,
     <MenuItem
       key="sair"
@@ -220,7 +222,7 @@ function MenuContaDesktop({ usuario, saindo, onAcao }: Omit<Props, "movel" | "es
   );
 }
 
-/** Celular: cartão da conta na folha "Mais", que abre o menu em uma janela. */
+/** Celular: cartão da conta na folha "Mais" ou no menu lateral, que abre o menu em uma janela. */
 function MenuContaMovel({ usuario, saindo, onAcao, estado }: Omit<Props, "movel">) {
   const [aberto, setAberto] = useState(false);
   const gatilhoRef = useRef<HTMLButtonElement | null>(null);
@@ -292,6 +294,7 @@ function MenuContaMovel({ usuario, saindo, onAcao, estado }: Omit<Props, "movel"
           <ItensDaConta
             usuario={usuario}
             saindo={saindo}
+            movel
             acionar={(acao) => {
               if (pendenteRef.current) return;
               pendenteRef.current = acao;

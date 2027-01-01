@@ -1,8 +1,8 @@
 "use client";
 
-// Menu lateral do computador: os destinos em níveis (principal, Relatórios, Gestão e
-// Configurações) e a conta no rodapé. A troca de nível não renderiza as telas.
-import { useLayoutEffect, useRef, useState } from "react";
+// Menu lateral: os destinos em níveis (principal, Relatórios, Gestão e Configurações) e a conta
+// no rodapé. A troca de nível não renderiza as telas.
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import { CATEGORIAS_CONFIGURACOES } from "@/components/gestao/destinos-gestao";
 import {
@@ -33,7 +33,7 @@ interface Opcao {
   abre: { nivel: Nivel } | { destino: DestinoNavegacao } | { href: string };
 }
 
-interface Props {
+export interface PropsDoMenu {
   visoes: readonly DestinoBarraInferior[];
   /** Relatórios mostrados; sem a lista, todos. */
   relatorios?: readonly DestinoRelatorios[];
@@ -42,7 +42,7 @@ interface Props {
   atual: DestinoNavegacao;
   pendentes: readonly DestinoBarraInferior[];
   onEscolher: (destino: DestinoNavegacao) => void;
-  conta: React.ReactNode;
+  conta: ReactNode;
 }
 
 const GRUPOS_PRINCIPAIS: { rotulo: string; visoes: DestinoBarraInferior[] }[] = [
@@ -68,7 +68,7 @@ function nivelDaTela({ visao, configuracao }: DestinoNavegacao): Nivel {
 
 function gruposDoNivel(
   nivel: Nivel,
-  { visoes, relatorios, comBi, atual, pendentes }: Props,
+  { visoes, relatorios, comBi, atual, pendentes }: PropsDoMenu,
 ): { rotulo: string; opcoes: Opcao[] }[] {
   const opcao = ({ titulo, icone }: EntradaCatalogo, resto: Omit<Opcao, "rotulo" | "icone">) => ({
     rotulo: titulo,
@@ -235,11 +235,16 @@ export function OpcaoMenu({
 
 const ESTILO_LISTA = { m: 0, p: 0, listStyle: "none" } as const;
 
-export function MenuLateral(props: Props) {
+/** O que a coluna do computador e a janela do celular mostram igual. */
+export function ConteudoDoMenu({
+  nivelInicial = "principal",
+  marca,
+  ...props
+}: PropsDoMenu & { nivelInicial?: Nivel; marca?: ReactNode }) {
   const { atual, onEscolher, conta } = props;
   const nivelDaVisao = nivelDaTela(atual);
   const [aberto, setAberto] = useState<{ nivel: Nivel; sentido?: "entrar" | "voltar" }>({
-    nivel: nivelDaVisao,
+    nivel: nivelInicial,
   });
   // Ao trocar de tela, o menu volta ao nível dela.
   const telaAtual = `${atual.visao}|${nivelDaVisao}`;
@@ -262,20 +267,7 @@ export function MenuLateral(props: Props) {
 
   const volta = aberto.nivel === "principal" ? null : VOLTAS[aberto.nivel];
   return (
-    <Box
-      component="aside"
-      aria-label="Navegação do aplicativo"
-      sx={{
-        display: { xs: "none", lg: "flex" },
-        flexDirection: "column",
-        flexShrink: 0,
-        boxSizing: "border-box",
-        width: TOKENS_LAYOUT.gaveta,
-        height: "100%",
-        bgcolor: cor.fundoCartao,
-        borderRight: `1px solid ${cor.contornoVariante}`,
-      }}
-    >
+    <>
       <Box
         sx={{
           flex: 1,
@@ -287,8 +279,12 @@ export function MenuLateral(props: Props) {
           overscrollBehavior: "contain",
         }}
       >
-        <MarcaTrilho />
-        <Box component="nav" aria-label="Seções do aplicativo" sx={{ mt: espaco.lg }}>
+        {marca}
+        <Box
+          component="nav"
+          aria-label="Seções do aplicativo"
+          sx={{ mt: marca ? espaco.lg : undefined }}
+        >
           <Box
             key={aberto.nivel}
             ref={listaRef}
@@ -352,6 +348,28 @@ export function MenuLateral(props: Props) {
       <Box sx={{ flexShrink: 0, p: espaco.md, borderTop: `1px solid ${cor.contornoVariante}` }}>
         {conta}
       </Box>
+    </>
+  );
+}
+
+/** Coluna fixa, à vista a partir de 1024 px. */
+export function MenuLateral(props: PropsDoMenu) {
+  return (
+    <Box
+      component="aside"
+      aria-label="Navegação do aplicativo"
+      sx={{
+        display: { xs: "none", lg: "flex" },
+        flexDirection: "column",
+        flexShrink: 0,
+        boxSizing: "border-box",
+        width: TOKENS_LAYOUT.gaveta,
+        height: "100%",
+        bgcolor: cor.fundoCartao,
+        borderRight: `1px solid ${cor.contornoVariante}`,
+      }}
+    >
+      <ConteudoDoMenu {...props} nivelInicial={nivelDaTela(props.atual)} marca={<MarcaTrilho />} />
     </Box>
   );
 }
