@@ -12,6 +12,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import dynamic from "next/dynamic";
 import Alert from "@mui/material/Alert";
@@ -170,6 +171,8 @@ const painelDaVisao = (raiz: HTMLElement | null, visao: Visao) =>
     `section[role="group"][aria-label="${CATALOGO_VISOES[visao].titulo}"]`,
   );
 
+const semInscricao = () => () => undefined;
+
 /** Leva o foco ao nome da tela; em Configurações, ao da seção aberta. */
 function focarTituloAtivo(conteudo: HTMLElement | null) {
   const painel = conteudo?.querySelector<HTMLElement>("section:not([hidden])[role=group]");
@@ -282,6 +285,16 @@ export default function Aplicacao({
   const [alvoParcial, setAlvoParcial] = useState<DestinoNavegacao["alvoParcial"]>();
   const [pendencias, setPendencias] = useState<Visao[]>([]);
   const [configuracaoPendente, setConfiguracaoPendente] = useState(false);
+  // Depois de recarregar em outra tela, o rascunho da Chamada já está guardado na aba, mas ela
+  // ainda não montou para registrar a pendência. Dispensa inscrição: salvar e descartar também
+  // mudam `pendencias`, e cada desenho relê o valor.
+  const rascunhoGuardado = useSyncExternalStore(
+    semInscricao,
+    () => temRascunhoChamada(usuario.id, referenciaSessao),
+    () => false,
+  );
+  const rascunhoChamada = pendencias.includes("chamada") || rascunhoGuardado;
+  const comPendencia = pendencias.length > 0 || configuracaoPendente || rascunhoChamada;
   const [saidaComPendencia, setSaidaComPendencia] = useState(false);
   const [navegacaoPendente, setNavegacaoPendente] = useState<DestinoNavegacao | null>(null);
   // Navegação aberta por cima da tela do celular: a folha Mais ou o menu lateral.
@@ -419,8 +432,7 @@ export default function Aplicacao({
         pendenteHorarios: pendencias.includes("horarios"),
         pendenteGerador: pendencias.includes("gerador-horarios"),
         pendenteConfiguracao: configuracaoPendente,
-        rascunhoChamada:
-          pendencias.includes("chamada") || temRascunhoChamada(usuario.id, referenciaSessao),
+        rascunhoChamada,
         visoesNaBarra: itensBarra.map((item) => item.visao),
       }),
     [
@@ -444,7 +456,7 @@ export default function Aplicacao({
       frequenciasDaFolha,
       pendencias,
       configuracaoPendente,
-      referenciaSessao,
+      rascunhoChamada,
       itensBarra,
     ],
   );
@@ -1022,9 +1034,13 @@ export default function Aplicacao({
       cadastro: visao === "gestao" && !emConfiguracoes ? cadastro : undefined,
       configuracao: emConfigAtiva ? destinoConfiguracoes : undefined,
     },
-    pendentes: visoes.filter((opcao) => pendencias.includes(opcao) || visaoComRascunho(opcao)),
+    pendentes: visoes.filter(
+      (opcao) =>
+        pendencias.includes(opcao) ||
+        visaoComRascunho(opcao) ||
+        (opcao === "chamada" && rascunhoChamada),
+    ),
   };
-  const comPendencia = pendencias.length > 0 || configuracaoPendente;
 
   return (
     <ProvedorAtualizacao ativo={visao} atualizadoEmInicial={carregadoEm}>
