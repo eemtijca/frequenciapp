@@ -376,7 +376,8 @@ test("buscar e percorrer horários com teclado rola apenas o painel de opções"
   for (let indice = 0; indice < 31; indice++) await busca.press("ArrowDown");
   await expect(busca).toBeFocused();
   const destacada = lista.locator('[role="option"].Mui-focused');
-  await expect(destacada).toHaveCount(1);
+  // O destaque não volta ao começo quando o campo se redesenha no meio da navegação.
+  await expect(destacada).toHaveText(/E2E Fluidez Lista 31/);
   await expect(destacada).toBeInViewport();
   expect(await lista.evaluate((elemento) => elemento.scrollTop)).toBeGreaterThan(0);
   await busca.press("End");
