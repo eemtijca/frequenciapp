@@ -107,14 +107,37 @@ Incluir na lista efetiva, além da pilha base e do proxy atual:
 - `compose.logs-proxy-host.yml` para proxy no host, definindo também
   `LOGS_PROXY_EXTERNO_DIR` com o diretório de arquivos JSON do proxy.
 
-Com lista explícita em `COMPOSE_ARQUIVOS`, os arquivos precisam ser citados. O
-perfil `logs` precisa estar ativo, por exemplo com `COMPOSE_PROFILES=logs` ou
+Com lista explícita em `COMPOSE_ARQUIVOS`, os arquivos precisam ser citados. No
+modo de proxy no host (`PROXY_MODO=sistema`), a lista começa por `compose.yml`,
+`compose.servidor.yml` e `compose.servidor-proxy-host.yml`, nessa ordem, seguida
+de `compose.observabilidade.yml` quando a observabilidade estiver ativa e de
+`compose.logs.yml` e `compose.logs-proxy-host.yml`. Nesse modo, `GRAFANA_PORTA`
+precisa ser uma porta decimal válida diferente de `PROXY_HOST_PORTA`; o validador
+aceita apenas a ponte em `127.0.0.1` para `grafana:3000`, do mesmo modo que
+`prometheus-ui`.
+
+O perfil `logs` precisa estar ativo, por exemplo com `COMPOSE_PROFILES=logs` ou
 `--profile logs`. A ativação muda montagens, ambiente e configuração de aplicação
 e proxy; os serviços envolvidos precisam ser recriados:
 
 ```bash
 COMPOSE_PROFILES=logs scripts/servidor/compose.sh up -d --force-recreate
 ```
+
+Se a instalação usa o par versionado do executor de manutenção, os mesmos
+overlays precisam constar de `manutencao.json`. Depois de recriar os serviços com
+a nova lista, conferir e publicar somente a configuração do par; em instalação
+adotada, acrescentar `--config` com o descritor usado na adoção:
+
+```bash
+sudo ./instalar.sh executor --somente-config --simular
+sudo ./instalar.sh executor --somente-config --sim
+```
+
+A publicação grava os overlays em `arquivosCompose`. No modo sistema, ela confere
+o modelo com `--profile '*'` antes de publicar. Sem essa etapa, a próxima
+atualização do executor recria o serviço `app` sem `LOGS_API_ARQUIVO` e sem a
+montagem do volume `logs_app`.
 
 Para o Nginx de referência, reconstruir a imagem antes de subir para incorporar os
 modelos com log e cabeçalho:

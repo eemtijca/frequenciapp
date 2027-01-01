@@ -1087,7 +1087,7 @@ function prepararCompose(t) {
       { cwd: raiz, env, encoding: "utf8", timeout: 20000 },
     );
   };
-  return { compose, raiz };
+  return { compose, raiz, env };
 }
 
 function saidaCompose(resultado) {
@@ -1142,6 +1142,76 @@ test("render do servidor publica só o app no loopback no modo sistema e mantém
       assert.equal(externo.services["blackbox-exporter"].environment.PROXY_HTTPS_PORTA, "8443");
     }
   }
+});
+
+test("compose.sh no modo sistema valida e renderiza logs com todas as pontes em loopback", (t) => {
+  const fixture = prepararCompose(t);
+  if (!fixture) return;
+  const { raiz, env } = fixture;
+  const segredos = path.join(raiz, "segredos");
+  const externos = path.join(raiz, "logs-proxy-externo");
+  fs.mkdirSync(segredos, { recursive: true });
+  fs.mkdirSync(externos, { recursive: true });
+  const senha = path.join(segredos, "grafana-admin.password");
+  const chave = path.join(segredos, "grafana-secret.key");
+  fs.writeFileSync(senha, "senha-sintetica-de-validacao", { mode: 0o640 });
+  fs.writeFileSync(chave, "chave-sintetica-de-validacao-com-32-caracteres", { mode: 0o640 });
+  const lista = [
+    "compose.yml",
+    "compose.servidor.yml",
+    "compose.servidor-proxy-host.yml",
+    "compose.observabilidade.yml",
+    "compose.logs.yml",
+    "compose.logs-proxy-host.yml",
+  ].join(":");
+  fs.writeFileSync(
+    env.OPS_ENV_FILE,
+    [
+      "COMPOSE_PROJECT_NAME=proxy-qa",
+      "DOMINIO=frequencia.exemplo.test",
+      "PROXY_TIPO=caddy",
+      "PROXY_MODO=sistema",
+      `PROXY_HOST_PORTA=${PORTA}`,
+      "OBSERVABILIDADE_HABILITADA=true",
+      `COMPOSE_ARQUIVOS=${lista}`,
+      "GRAFANA_PORTA=3901",
+      `GRAFANA_ADMIN_SENHA_ARQUIVO=${senha}`,
+      `GRAFANA_SECRET_KEY_ARQUIVO=${chave}`,
+      `LOGS_PROXY_EXTERNO_DIR=${externos}`,
+      "",
+    ].join("\n"),
+    { mode: 0o600 },
+  );
+  const resultado = spawnSync(
+    "bash",
+    [
+      path.join(REPO, "scripts/servidor/compose.sh"),
+      "--profile",
+      "*",
+      "config",
+      "--format",
+      "json",
+    ],
+    { cwd: raiz, env, encoding: "utf8", timeout: 20000 },
+  );
+  assert.ifError(resultado.error);
+  assert.equal(resultado.status, 0, resultado.stderr);
+  const modelo = JSON.parse(resultado.stdout);
+  assert.deepEqual(modelo.services["grafana-ui"].ports, [
+    { mode: "ingress", target: 3000, published: "3901", protocol: "tcp", host_ip: "127.0.0.1" },
+  ]);
+  assert.deepEqual(modelo.services["prometheus-ui"].ports, [
+    { mode: "ingress", target: 9090, published: "9090", protocol: "tcp", host_ip: "127.0.0.1" },
+  ]);
+  assert.deepEqual(modelo.services.app.ports, [
+    {
+      mode: "ingress",
+      target: 3000,
+      published: PORTA,
+      protocol: "tcp",
+      host_ip: "127.0.0.1",
+    },
+  ]);
 });
 
 test("a composição recusa juntar proxies, inverter camadas ou publicar portas extras", (t) => {
