@@ -182,7 +182,7 @@ As imagens Node e Playwright são fixas por digest. O subcomando `servidor` mont
 | `SEED_PERFIL`        | `padrao`                | `leve` (40 dias e 6 aulas), `padrao` (ano completo) ou `pesado` (mais movimentações). |
 | `SEED_ALUNOS`        | variação de 35 a 50     | Fixa a quantidade de alunos por turma (20 a 60).                                      |
 | `SEED_DIAS`          | `0`                     | Limita aos últimos N dias letivos; `0` usa o ano completo até hoje.                   |
-| `SEED_ANO`           | ano corrente            | Ano letivo simulado.                                                                  |
+| `SEED_ANO`           | ano corrente            | Ano letivo simulado. Antes do primeiro dia letivo, o padrão é o ano anterior.         |
 | `SEED_SEMENTE`       | `202602`                | Semente do gerador pseudoaleatório.                                                   |
 | `SEED_SENHA_DIRETOR` | `DiretorFrequencia2026` | Palavra-chave dos diretores de exemplo.                                               |
 | `SEED_LIMPAR`        | `false`                 | Remove a massa anterior da semente antes de aplicar.                                  |

@@ -19,7 +19,11 @@ const alunosFixo = process.env.SEED_ALUNOS ? Number(process.env.SEED_ALUNOS) : n
 const diasLimite = Number(process.env.SEED_DIAS ?? PERFIS[perfil]?.dias ?? 0);
 const limpar = (process.env.SEED_LIMPAR ?? "").trim().toLowerCase() === "true";
 const apenasLimpar = (process.env.SEED_APENAS_LIMPAR ?? "").trim().toLowerCase() === "true";
-const ano = Number(process.env.SEED_ANO ?? new Date().getFullYear());
+const hoje = new Date();
+const anoCorrente = hoje.getFullYear();
+// Antes do primeiro dia letivo, como em janeiro, a semente simula o ano anterior.
+const anoPadrao = diasLetivos(anoCorrente, hoje).length > 0 ? anoCorrente : anoCorrente - 1;
+const ano = Number(process.env.SEED_ANO ?? anoPadrao);
 const senhaDiretor = process.env.SEED_SENHA_DIRETOR ?? "DiretorFrequencia2026";
 
 if (!email) {
@@ -365,7 +369,6 @@ function alunosDaTurma(indiceTurma) {
 
 const cliente = new pg.Client({ connectionString: url });
 let grade = [];
-const hoje = new Date();
 const feriados = diasSemAula(ano);
 let dias = diasLetivos(ano, hoje);
 if (diasLimite > 0 && dias.length > diasLimite) dias = dias.slice(-diasLimite);
