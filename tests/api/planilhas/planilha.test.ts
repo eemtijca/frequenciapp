@@ -625,7 +625,7 @@ describe("integração com a planilha", () => {
     google?.definirAba(
       "QP Ano A",
       [
-        ["Aluno", "Turma atual", "10/09", "Total"],
+        ["Aluno", "Turma atual", "10/09/2026", "Total"],
         ["QP Alice", "QP Ano A", "P", ""],
         ["QP Bruno", "QP Ano A", "", ""],
       ],
@@ -770,7 +770,7 @@ describe("integração com a planilha", () => {
     google?.definirAba(
       "QP Ano A",
       [
-        ["Aluno", "Turma atual", "10/09", "Total"],
+        ["Aluno", "Turma atual", "10/09/2026", "Total"],
         ["qp alice", "QP Ano A", "P", ""],
         ["QP Bruno", "QP Ano A", "P", ""],
       ],
@@ -845,7 +845,7 @@ describe("integração com a planilha", () => {
     google?.definirAba(
       "QP Ano A",
       [
-        ["Aluno", "Turma atual", "10/09", "Total"],
+        ["Aluno", "Turma atual", "10/09/2026", "Total"],
         ["QP Alice", "QP Ano A", "P", ""],
         ["QP Bruno", "QP Ano A", "F", ""],
         ["QP Carla", "QP Ano A", "P", ""],
@@ -926,7 +926,7 @@ describe("integração com a planilha", () => {
       }),
     );
     expect(simulacao.planos[0]?.candidatosRemocaoColunas).toEqual([
-      { coluna: 3, letra: "C", rotulo: "10/09", data: "2026-09-10" },
+      { coluna: 3, letra: "C", rotulo: "10/09/2026", data: "2026-09-10" },
     ]);
 
     const comRemocao = await json<{ planoHashGeral: string }>(
