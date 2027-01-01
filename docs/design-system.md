@@ -197,6 +197,7 @@ Regras:
 | Barra superior no celular | 56 px                              |
 | Barra superior no desktop | 64 px                              |
 | Menu lateral              | 240 px                             |
+| Menu lateral no celular   | 304 px, até 84% da largura da tela |
 | Barra inferior no celular | 49 px + área segura                |
 | Folha Mais                | até 92% da altura da janela        |
 | Item de navegação         | 48 px de altura e 16 px de padding |
@@ -207,14 +208,14 @@ Regras:
 
 Regras:
 
-- O menu lateral é permanente a partir de 1024 px, com 240 px reservados uma vez ao lado do conteúdo e os destinos agrupados em Diário, Acadêmico, Análise e Gestão. O esqueleto de carregamento reserva a mesma coluna a partir desse ponto, para o conteúdo não saltar quando o shell aparece. Abaixo de 1024 px, a barra inferior adaptativa e a folha Mais substituem o menu lateral.
-- A barra do topo fica sobre o fundo da página, sem linha nem marca, e mostra o nome da tela em qualquer largura, alinhado ao conteúdo. À direita ficam Atualizar tela, que informa a hora da última leitura, e Notificações. Tema, Animações da interface e Tamanho do conteúdo ficam no menu da conta.
+- O menu lateral é permanente a partir de 1024 px, com 240 px reservados uma vez ao lado do conteúdo e os destinos agrupados em Diário, Acadêmico, Análise e Gestão. O esqueleto de carregamento reserva a mesma coluna a partir desse ponto, para o conteúdo não saltar quando o shell aparece. Abaixo de 1024 px, a barra inferior adaptativa e a folha Mais substituem o menu lateral. Quem escolhe Menu lateral em Navegação, no menu da conta, troca a barra pelo botão Abrir menu, que abre o mesmo menu em uma janela.
+- A barra do topo fica sobre o fundo da página, sem linha nem marca, e mostra o nome da tela em qualquer largura, alinhado ao conteúdo. À direita ficam Atualizar tela, que informa a hora da última leitura, e Notificações. Tema, Animações da interface e Tamanho do conteúdo ficam no menu da conta, que no celular tem também Navegação.
 - O menu lateral tem quatro níveis (principal, Relatórios, Gestão e Configurações), montados pelo catálogo de destinos. Trocar de nível não troca a tela.
 - O item ativo usa `aria-current="page"` e o destaque verde suave. Se a seção ativa estiver recolhida, a categoria visível assume essa indicação até a seção reaparecer.
 - A folha Mais contém o foco. Escape, o botão Fechar menu, o toque fora e o deslize para baixo a partir do cabeçalho devolvem o foco ao botão Mais. Escolher um destino final ou ampliar para desktop leva o foco ao título ativo. Avisos de pendência e ações da conta transferem o foco ao próprio diálogo. A folha achata os destinos de Relatórios, os cadastros da Gestão e as seções de Configurações, com visibilidade por papel e configuração, cartão de contexto por rascunho, feriado ou cobertura do dia e estado de conexão ao vivo. Ela não repete Atualizar, Notificações nem Tema, que ficam na barra superior ou no menu da conta.
 - O conteúdo começa abaixo da barra superior, que participa do layout.
 - A faixa offline fica abaixo da barra superior e acima do conteúdo.
-- `BarraSalvamento` atende a Chamada e as Configurações: a situação de um lado e as ações do momento do outro, no fim da tela e com a largura do conteúdo. No celular, encosta na barra inferior. Ela publica a própria altura, e os avisos e a rolagem do foco param acima dela.
+- `BarraSalvamento` atende a Chamada e as Configurações: a situação de um lado e as ações do momento do outro, no fim da tela e com a largura do conteúdo. No celular, encosta na barra inferior ou, com o menu lateral, na borda da tela, com o fundo sobre a área segura. Ela publica a própria altura, e os avisos e a rolagem do foco param acima dela.
 - Cartões têm borda discreta sobre o fundo tonal; a sombra suave fica restrita a cartões no tema claro, menus, popovers, diálogos e avisos.
 
 ### Componentes de composição

@@ -29,6 +29,7 @@ interface Props {
   /** Largura e zoom do conteúdo: o nome da tela alinha com a borda dele. */
   largura: LarguraConteudo;
   zoom: number;
+  /** Botão antes do nome da tela: volta para a folha Mais ou, no lugar dela, abre o menu lateral. */
   voltar?: ReactNode;
   /** Ações da direita, que não saem na impressão. */
   children: ReactNode;
