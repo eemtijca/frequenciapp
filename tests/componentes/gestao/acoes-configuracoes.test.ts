@@ -1563,7 +1563,7 @@ it("achados finais: fecha a folha antes de carregar a Chamada e só então foca 
       includeHidden: true,
     });
     const destino = page.getByRole("heading", { name: "Chamada", level: 1, exact: true });
-    const gatilho = page.locator('button[aria-haspopup="dialog"]');
+    const gatilho = page.locator('button[aria-haspopup="dialog"]').filter({ hasText: "Mais" });
     await verificarTela(gatilho).toHaveAttribute("aria-expanded", "true");
     await page.keyboard.press("Escape");
     await verificarTela(gatilho).toHaveAttribute("aria-expanded", "false", { timeout: 2000 });

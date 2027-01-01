@@ -16,6 +16,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - A folha de frequência do modo Mês segue o modelo mensal da escola, só com os dias de chamada, e pode ser baixada de uma turma ou de todas, em um ZIP. Inclui quem foi desativado depois de estar em alguma chamada do mês, avisa dia letivo sem chamada e pede confirmação para mês aberto. A decisão está na [ADR-109](docs/adr/109-folha-mensal-sob-demanda.md).
 
+- No celular, cada aparelho pode trocar a barra inferior pelo menu lateral do computador, em Navegação, no menu da conta. A barra inferior continua como padrão. A decisão está na [ADR-116](docs/adr/116-menu-lateral-opcional-no-celular.md).
+
 - O menu da conta ganha Tamanho do conteúdo, com quatro escalas e preferência guardada no navegador, e reúne também tema e animações. No celular ele abre como janela. Em Minhas turmas, essas opções ficam no menu Aparência.
 
 - O [Gerador de horários](docs/operacao.md#gerador-de-horários) em Mais distribui as aulas por turma e professor, respeita disponibilidades e cargas, aceita aulas fixas e exporta a grade. A administração pode liberar o rascunho à coordenação e publicar com data de início, preservando o histórico da Chamada. A decisão está na [ADR-110](docs/adr/110-gerador-de-horarios.md).
