@@ -8,6 +8,7 @@ import Typography from "@mui/material/Typography";
 import type { Visao } from "@/components/aplicacao";
 import { Simbolo } from "@/components/ui/mui/simbolo";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { COM_MENU_LATERAL } from "@/theme/preferencia-navegacao";
 
 export interface ItemBarraInferior {
   visao: Visao;
@@ -43,6 +44,7 @@ export function BarraInferiorMobile({
       data-imprimir-ocultar=""
       sx={{
         display: { xs: "flex", lg: "none" },
+        [COM_MENU_LATERAL]: { display: "none" },
         position: "fixed",
         left: 0,
         right: 0,

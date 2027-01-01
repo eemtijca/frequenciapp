@@ -128,7 +128,10 @@ html[data-mui-color-scheme="dark"] .Toastify__progress-bar--warning {
     right: 16px !important;
     width: auto !important;
     /* Acima da navegação e, quando houver, da barra de salvar. */
-    bottom: calc(49px + env(safe-area-inset-bottom, 0px) + var(--altura-barra-salvar, 0px) + 8px);
+    bottom: calc(
+      var(--barra-inferior, 49px) + var(--area-segura-inferior, 0px) +
+        var(--altura-barra-salvar, 0px) + 8px
+    );
     transform: none !important;
   }
 }

@@ -15,6 +15,7 @@ import { tema } from "./tema";
 import { CorDoTema } from "./esquema-cores";
 import { ContextoAnimacoes, usePreferenciaAnimacoes } from "./animacoes-da-interface";
 import { ATRIBUTO_ANIMACOES } from "./preferencia-animacoes";
+import { ATRIBUTO_NAVEGACAO } from "./preferencia-navegacao";
 
 const temaSemMovimento: Theme = { ...tema, motion: { reducedMotion: "always" } };
 
@@ -61,6 +62,14 @@ const estilosGlobais = (temaAtual: Theme) => ({
     "--area-segura-inferior": "env(safe-area-inset-bottom, 0px)",
     "--area-segura-esquerda": "env(safe-area-inset-left, 0px)",
     "--area-segura-direita": "env(safe-area-inset-right, 0px)",
+  },
+  // Com o menu lateral, a tela do celular vai até a borda: a área segura sai da moldura e ocupa
+  // o lugar da barra inferior no fim de cada tela.
+  [temaAtual.breakpoints.down("lg")]: {
+    [`html[${ATRIBUTO_NAVEGACAO}="lateral"]`]: {
+      "--area-segura-inferior": "0px",
+      "--barra-inferior": "env(safe-area-inset-bottom, 0px)",
+    },
   },
   html: {
     WebkitTextSizeAdjust: "100%",
