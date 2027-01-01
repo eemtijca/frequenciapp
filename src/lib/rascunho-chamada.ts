@@ -80,11 +80,12 @@ export function removerRascunho(chave: string | null): boolean {
   }
 }
 
-export function temRascunhoChamada(
+/** Chave do rascunho guardado nesta aba, seja qual for o dia e a turma. */
+export function localizarRascunho(
   usuarioId: string,
   referenciaSessao: string | undefined,
-): boolean {
-  if (!referenciaSessao) return false;
+): string | null {
+  if (!referenciaSessao) return null;
   try {
     const inicio = prefixo(usuarioId, referenciaSessao);
     for (let indice = 0; indice < sessionStorage.length; indice++) {
@@ -94,10 +95,16 @@ export function temRascunhoChamada(
         chave?.startsWith(inicio) &&
         typeof interpretar(sessionStorage.getItem(chave)) !== "string"
       )
-        return true;
+        return chave;
     }
   } catch {
     // A pendência em memória ainda protege a sessão com armazenamento indisponível.
   }
-  return false;
+  return null;
+}
+
+/** Dia e turma que a chave do rascunho traz no fim. */
+export function alvoDoRascunho(chave: string): { dia: string; turmaId: string } {
+  const [turmaId = "", dia = ""] = chave.split(":").reverse();
+  return { dia, turmaId };
 }

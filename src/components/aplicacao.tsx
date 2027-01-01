@@ -44,7 +44,7 @@ import {
   type Identidade,
 } from "@/domain/usuarios";
 import { pedir } from "@/lib/api-cliente";
-import { temRascunhoChamada } from "@/lib/rascunho-chamada";
+import { alvoDoRascunho, localizarRascunho } from "@/lib/rascunho-chamada";
 import { MenuConta, type AcaoConta } from "@/components/conta/menu-conta";
 import { ProvedorAtualizacao } from "@/components/atualizacao/contexto-atualizacao";
 import { BotaoAtualizar } from "@/components/ui/mui/botao-atualizar";
@@ -285,15 +285,20 @@ export default function Aplicacao({
   const [alvoParcial, setAlvoParcial] = useState<DestinoNavegacao["alvoParcial"]>();
   const [pendencias, setPendencias] = useState<Visao[]>([]);
   const [configuracaoPendente, setConfiguracaoPendente] = useState(false);
-  // Depois de recarregar em outra tela, o rascunho da Chamada já está guardado na aba, mas ela
-  // ainda não montou para registrar a pendência. Dispensa inscrição: salvar e descartar também
-  // mudam `pendencias`, e cada desenho relê o valor.
-  const rascunhoGuardado = useSyncExternalStore(
+  // Depois de recarregar, a cópia guardada na aba diz que há rascunho antes de a Chamada montar, e
+  // em que dia e turma ela abre. Dispensa inscrição: salvar e descartar também mudam `pendencias`,
+  // e cada desenho relê o valor.
+  const chaveGuardada = useSyncExternalStore(
     semInscricao,
-    () => temRascunhoChamada(usuario.id, referenciaSessao),
-    () => false,
+    () => localizarRascunho(usuario.id, referenciaSessao),
+    () => null,
   );
-  const rascunhoChamada = pendencias.includes("chamada") || rascunhoGuardado;
+  const alvoGuardado = useMemo(() => {
+    const guardado = chaveGuardada && alvoDoRascunho(chaveGuardada);
+    // Sem a turma no cadastro, não há tela que recupere a cópia.
+    return guardado && turmas.some((turma) => turma.id === guardado.turmaId) ? guardado : null;
+  }, [chaveGuardada, turmas]);
+  const rascunhoChamada = pendencias.includes("chamada") || alvoGuardado !== null;
   const comPendencia = pendencias.length > 0 || configuracaoPendente || rascunhoChamada;
   const [saidaComPendencia, setSaidaComPendencia] = useState(false);
   const [navegacaoPendente, setNavegacaoPendente] = useState<DestinoNavegacao | null>(null);
@@ -663,7 +668,11 @@ export default function Aplicacao({
         !destinosDoPapel.includes(destino.relatorio)
       )
         return;
-      if (destino.alvoChamada && pendencias.includes("chamada")) {
+      const { alvoChamada } = destino;
+      const foraDoRascunho =
+        alvoChamada &&
+        (alvoChamada.dia !== alvoGuardado?.dia || alvoChamada.turmaId !== alvoGuardado.turmaId);
+      if (rascunhoChamada && foraDoRascunho) {
         avisarInfo("Salve ou descarte o rascunho da Chamada antes de mudar de dia ou turma.");
         return;
       }
@@ -679,7 +688,16 @@ export default function Aplicacao({
       }
       iniciarTroca(destino, focar);
     },
-    [avisarInfo, destinosDoPapel, iniciarTroca, visoes, pendencias, visao, visaoComRascunho],
+    [
+      avisarInfo,
+      destinosDoPapel,
+      iniciarTroca,
+      visoes,
+      alvoGuardado,
+      rascunhoChamada,
+      visao,
+      visaoComRascunho,
+    ],
   );
 
   function abrirPeloAtalho(proxima: Visao) {
@@ -799,7 +817,7 @@ export default function Aplicacao({
       if (
         pendencias.length > 0 ||
         configuracaoPendente ||
-        temRascunhoChamada(usuario.id, referenciaSessao)
+        localizarRascunho(usuario.id, referenciaSessao)
       ) {
         evento.preventDefault();
         evento.returnValue = "";
@@ -858,7 +876,7 @@ export default function Aplicacao({
             alunos={alunos}
             diaCorrente={diaCorrente}
             fuso={fuso}
-            alvo={alvo ?? null}
+            alvo={alvo ?? alvoGuardado}
             configuracoes={configuracoes}
             catalogoJustificativas={justificativas}
             versaoFrequencias={versaoFrequencias}
@@ -1018,7 +1036,7 @@ export default function Aplicacao({
     else if (
       pendencias.length > 0 ||
       configuracaoPendente ||
-      temRascunhoChamada(usuario.id, referenciaSessao)
+      localizarRascunho(usuario.id, referenciaSessao)
     )
       setSaidaComPendencia(true);
     else void executarSaida();

@@ -1,7 +1,7 @@
 // Turmas da Chamada: a janela acompanha o que foi salvo em cada dia, e o rascunho resiste à
 // recarga, à falha de gravação e à versão salva em outro aparelho. Dados sintéticos.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { diaDaSemanaIso, diaSeguinte } from "@/domain/frequencia";
+import { diaDaSemanaIso, diaSeguinte, rotuloData } from "@/domain/frequencia";
 import { procurarDia } from "../../helpers/calendario-fixture";
 import { lerFeriados } from "../../helpers/feriados-banco";
 import { comBanco } from "../helpers/banco";
@@ -9,6 +9,7 @@ import { ultimoDomingo } from "../helpers/calendario-historico";
 import { diaDeChamada } from "../helpers/dia";
 import {
   abrirChamada,
+  abrirDiaSeResumo,
   abrirTurmaNaChamada,
   barraDaChamada,
   confirmarSalvarChamada,
@@ -17,6 +18,7 @@ import {
   rascunhoGravado,
   salvarChamada,
   situacaoDaChamada,
+  trocarVisao,
 } from "../helpers/pagina";
 
 test.use({ serviceWorkers: "block" });
@@ -181,6 +183,49 @@ test("o rascunho da correção segura a turma, e o conflito devolve a versão sa
   expect(await rascunhoGravado(page, dia, turmaId)).toBeNull();
   const resposta = await page.request.get(`/api/frequencias?dia=${dia}&turmaId=${turmaId}`);
   expect(await resposta.json()).toMatchObject({ frequencia: { revisao: 2, faltas: [] } });
+});
+
+test("depois de recarregar, a Chamada volta ao dia e à turma do rascunho", async ({ page }) => {
+  const secao = await abrirTurmaNaChamada(page, /^E2E Turmas B$/);
+  await escolherDataNoPeriodo(page, "Data da chamada", diaAnterior);
+  const aluno = secao.getByRole("button", { name: /^E2E Turmas Aluno B:/ });
+  await aluno.click();
+  await expect(situacaoDaChamada(secao)).toHaveText("Alterações não salvas");
+
+  async function conferirRascunho() {
+    await expect(
+      secao.getByRole("button", { name: "Turma da chamada: E2E Turmas B", exact: true }),
+    ).toBeVisible();
+    await expect(secao.locator("#dia-frequencia")).toHaveAccessibleName(
+      new RegExp(`^Data da chamada: .*${rotuloData(diaAnterior)}`),
+    );
+    await expect(aluno).toHaveAttribute("aria-pressed", "true");
+  }
+  await page.reload();
+  await conferirRascunho();
+
+  await trocarVisao(page, "Painel", "painel");
+  await page.reload();
+  await abrirDiaSeResumo(page);
+  await trocarVisao(page, "Chamada", "chamada");
+  await conferirRascunho();
+
+  // No Painel recarregado, os atalhos levam ao rascunho, e nunca a outra turma por cima dele.
+  await trocarVisao(page, "Painel", "painel");
+  await page.reload();
+  await abrirDiaSeResumo(page);
+  await escolherDataNoPeriodo(page, "Escolher outro dia", diaAnterior);
+  const atalho = (turma: string) =>
+    page.getByRole("button", { name: new RegExp(`^Abrir a chamada de E2E Turmas ${turma},`) });
+  await atalho("A").click();
+  await expect(
+    page.getByText("Salve ou descarte o rascunho da Chamada antes de mudar de dia ou turma.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.locator("main").first()).toHaveAttribute("data-visao", "painel");
+  await atalho("B").click();
+  await conferirRascunho();
 });
 
 test("a falha ao gravar o rascunho avisa e conserva a cópia anterior", async ({ page }) => {
