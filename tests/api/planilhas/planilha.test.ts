@@ -130,7 +130,7 @@ beforeAll(async () => {
   google.definirAba(
     "QP Ano A",
     [
-      ["Aluno", "Turma atual", "10/09", "Total"],
+      ["Aluno", "Turma atual", "10/09/2026", "Total"],
       ["QP Alice", "QP Ano A", "P", ""],
       ["QP Bruno", "QP Ano A", "", ""],
     ],

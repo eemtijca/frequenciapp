@@ -235,6 +235,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - Ao rolar a Chamada, o alerta de faltas passa por trás da contagem e da barra de salvar, em vez de cobrir os botões Resumo e Editar.
 - A semente de demonstração deixa de falhar em janeiro: antes do primeiro dia letivo, ela simula o ano anterior.
+- O validador do Compose no modo `PROXY_MODO=sistema` aceita a ponte `grafana-ui` em loopback para `grafana:3000`, com porta válida diferente de `PROXY_HOST_PORTA`, e continua recusando publicações públicas, múltiplas portas e qualquer outro serviço com portas. Os overlays `compose.logs.yml` e `compose.logs-proxy-host.yml` podem ser incluídos em `COMPOSE_ARQUIVOS` e republicados com `instalar.sh executor --somente-config`, preservando os logs correlacionados nas atualizações seguintes.
 - Uma resposta que não veio do aplicativo, como a página de entrada de uma rede sem fio, conta como falta de conexão e deixa de abrir a tela vazia.
 - Quando outra pessoa salva a mesma chamada antes, o rascunho deste aparelho deixa de assumir a versão nova. Reabrir a turma volta a avisar do conflito, em vez de permitir salvar por cima.
 - Em telas estreitas, os botões das integrações de planilhas não passam mais da borda do cartão, e os grupos que quebram linha mantêm o espaço entre as linhas.
