@@ -1,9 +1,11 @@
 // Rascunho da Chamada guardado na aba: nenhuma falha do navegador apaga a cópia que ainda serve.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  alvoDoRascunho,
   chaveRascunho,
   gravarRascunho,
   lerRascunho,
+  localizarRascunho,
   removerRascunho,
   type RascunhoChamada,
 } from "@/lib/rascunho-chamada";
@@ -26,6 +28,10 @@ function simularArmazenamento(recusas: Partial<Storage> = {}, inicial?: string) 
   const copias = new Map(inicial === undefined ? [] : [[chave, inicial]]);
   const removeItem = vi.fn((item: string) => void copias.delete(item));
   vi.stubGlobal("sessionStorage", {
+    get length() {
+      return copias.size;
+    },
+    key: (indice: number) => [...copias.keys()][indice] ?? null,
     getItem: (item: string) => copias.get(item) ?? null,
     setItem: (item: string, valor: string) => void copias.set(item, valor),
     removeItem,
@@ -79,6 +85,38 @@ describe("leitura do rascunho", () => {
     simularArmazenamento({ removeItem }, "{");
     expect(lerRascunho(chave)).toBe("bloqueado");
     expect(removeItem).toHaveBeenCalledExactlyOnceWith(chave);
+  });
+});
+
+describe("busca do rascunho guardado", () => {
+  const sessao = "R".repeat(43);
+  const turmas = [{ id: "turma" }];
+  const gravado = JSON.stringify(rascunho);
+  const buscar = () => localizarRascunho("conta", sessao, turmas);
+
+  it("acha o dia e a turma, sem contar outra sessão nem cópia ilegível", () => {
+    const { copias } = simularArmazenamento();
+    copias.set(chaveRascunho("conta", "S".repeat(43), "2026-11-20", "turma") ?? "", gravado);
+    copias.set(chaveRascunho("conta", sessao, "2026-11-20", "turma") ?? "", "{");
+    expect(buscar()).toBeNull();
+    copias.set(chave, gravado);
+    expect(buscar()).toBe(chave);
+    expect(alvoDoRascunho(chave)).toEqual({ dia: "2026-11-23", turmaId: "turma" });
+  });
+
+  it("pula a cópia de turma excluída, sem esconder a que ainda abre", () => {
+    const { copias } = simularArmazenamento();
+    copias.set(chaveRascunho("conta", sessao, "2026-11-20", "excluida") ?? "", gravado);
+    expect(buscar()).toBeNull();
+    copias.set(chave, gravado);
+    expect(buscar()).toBe(chave);
+  });
+
+  it("não acha nada sem sessão ou com a leitura bloqueada", () => {
+    const { copias } = simularArmazenamento({ getItem: recusar() });
+    copias.set(chave, gravado);
+    expect(localizarRascunho("conta", undefined, turmas)).toBeNull();
+    expect(buscar()).toBeNull();
   });
 });
 

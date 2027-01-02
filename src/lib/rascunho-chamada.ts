@@ -80,24 +80,35 @@ export function removerRascunho(chave: string | null): boolean {
   }
 }
 
-export function temRascunhoChamada(
+/** Chave do primeiro rascunho desta aba que a Chamada consegue abrir, em qualquer dia. */
+export function localizarRascunho(
   usuarioId: string,
   referenciaSessao: string | undefined,
-): boolean {
-  if (!referenciaSessao) return false;
+  turmas: readonly { id: string }[],
+): string | null {
+  if (!referenciaSessao) return null;
   try {
     const inicio = prefixo(usuarioId, referenciaSessao);
     for (let indice = 0; indice < sessionStorage.length; indice++) {
       const chave = sessionStorage.key(indice);
-      // A própria Chamada avisa e descarta a cópia ilegível ao tentar recuperá-la.
+      if (!chave?.startsWith(inicio)) continue;
+      const { turmaId } = alvoDoRascunho(chave);
+      // Sem a turma no cadastro, nenhuma tela recupera a cópia. A ilegível, a própria Chamada
+      // avisa e descarta ao tentar abrir.
       if (
-        chave?.startsWith(inicio) &&
+        turmas.some((turma) => turma.id === turmaId) &&
         typeof interpretar(sessionStorage.getItem(chave)) !== "string"
       )
-        return true;
+        return chave;
     }
   } catch {
     // A pendência em memória ainda protege a sessão com armazenamento indisponível.
   }
-  return false;
+  return null;
+}
+
+/** Dia e turma que a chave do rascunho traz no fim. */
+export function alvoDoRascunho(chave: string): { dia: string; turmaId: string } {
+  const [turmaId = "", dia = ""] = chave.split(":").reverse();
+  return { dia, turmaId };
 }
