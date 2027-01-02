@@ -90,10 +90,10 @@ async function medirCampo(campo: Locator, rotulo: string) {
 }
 
 async function conferirOpcoes(listagem: Locator) {
+  // Durante a abertura, o menu do MUI fica encolhido, e a medida sairia menor que a real.
+  await esperar(listagem.locator("..")).toHaveCSS("transform", "none");
   for (const rotulo of [ROTULO_A, ROTULO_B]) {
     const opcao = listagem.getByRole("option", { name: rotulo, exact: true });
-    // Espera a caixa estabilizar após a transição real do menu MUI.
-    await opcao.scrollIntoViewIfNeeded();
     const medida = await opcao.evaluate((el) => {
       const faixa = document.createRange();
       faixa.selectNodeContents(el);

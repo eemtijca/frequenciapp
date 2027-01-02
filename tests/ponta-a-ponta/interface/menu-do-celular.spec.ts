@@ -6,12 +6,14 @@ import { CHAVE_NAVEGACAO } from "@/theme/preferencia-navegacao";
 import { entrarAdmin } from "../helpers/auth";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import {
+  abrirDiaSeResumo,
   abrirFolhaMais,
   abrirMenuConta,
   abrirNavegacao,
   aguardarHidratacao,
   barraDaChamada,
   liberarSabadoSeNecessario,
+  trocarVisao,
 } from "../helpers/pagina";
 
 const TELA = { width: 390, height: 844 };
@@ -214,6 +216,7 @@ test.describe("na Chamada", () => {
     await entrarAdmin(page);
     await abrirMenu(page);
     await itemDoMenu(page, "Chamada").click();
+    await abrirDiaSeResumo(page);
     const chamada = page.getByRole("region", { name: "Fazer chamada", exact: true });
     await liberarSabadoSeNecessario(chamada);
     const aluno = chamada.getByRole("button", {
@@ -259,5 +262,43 @@ test.describe("na Chamada", () => {
     await expect
       .poll(async () => (await limites(barra)).bottom)
       .toBe(TELA.height - areaSegura - TOKENS_LAYOUT.barra.inferior);
+  });
+
+  test("o ponto de alterações não salvas continua ao recarregar em outra tela, até descartar", async ({
+    page,
+  }) => {
+    await entrarAdmin(page);
+    await trocarVisao(page, "Chamada", "chamada");
+    const chamada = page.getByRole("region", { name: "Fazer chamada", exact: true });
+    await liberarSabadoSeNecessario(chamada);
+    const aluno = chamada.getByRole("button", {
+      name: /^E2E Aluno Um(?:, turma original .*?)?:/,
+    });
+    await aluno.click();
+    await expect(aluno).toHaveAttribute("aria-pressed", "true");
+    await trocarVisao(page, "Painel", "painel");
+
+    // No Painel recarregado a Chamada ainda não montou: só a cópia da aba acusa o rascunho.
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: "Mais, alterações não salvas", exact: true }),
+    ).toBeVisible();
+    await escolherMenuLateral(page);
+    await page.reload();
+    await expect(botaoDoMenu(page)).toHaveAccessibleName("Abrir menu, alterações não salvas");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const coluna = await abrirNavegacao(page);
+    await expect(
+      coluna.getByRole("button", { name: "Chamada Alterações não salvas", exact: true }),
+    ).toBeVisible();
+
+    await trocarVisao(page, "Chamada", "chamada");
+    await expect(aluno).toHaveAttribute("aria-pressed", "true");
+    await barraDaChamada(chamada).getByRole("button", { name: "Descartar", exact: true }).click();
+    await page
+      .getByRole("alertdialog", { name: "Descartar as alterações?", exact: true })
+      .getByRole("button", { name: "Descartar", exact: true })
+      .click();
+    await expect(coluna.getByRole("button", { name: "Chamada", exact: true })).toBeVisible();
   });
 });
