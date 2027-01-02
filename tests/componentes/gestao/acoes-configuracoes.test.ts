@@ -1908,57 +1908,65 @@ it("confirmar a mesma sessão depois de falhar a saída preserva o rascunho de C
   }
 });
 
-it("protege apenas o rascunho da sessão atual antes de montar a Chamada", async () => {
+/** Abre o Painel com uma cópia de rascunho na aba e pede para sair, sem montar a Chamada. */
+async function sairComRascunho(
+  page: Page,
+  { sessao = "G", turma = "turma-0", conteudo = '{"versao":3,"faltas":[]}', papel = "" } = {},
+) {
+  await page.addInitScript(
+    ([chave = "", valor = ""]) => sessionStorage.setItem(chave, valor),
+    [`frequencia:rascunho:sessao:teste:${sessao.repeat(43)}:2026-03-10:${turma}`, conteudo],
+  );
+  await abrirRelatoriosDeTeste(page, `painel&sessao-teste${papel}`);
+  let pedidosDeSaida = 0;
+  await page.route("**/api/auth/sair", (rota) => {
+    pedidosDeSaida++;
+    return rota.fulfill({ json: { ok: true } });
+  });
+  await verificarTela(page.getByRole("group", { name: "Painel", exact: true })).toBeVisible();
+  await verificarTela(
+    page.locator('[data-pager="principal"] > section[aria-label="Chamada"]'),
+  ).not.toBeAttached();
+  await abrirFolhaMais(page);
+  // Com a folha aberta, o aviso do navegador já está ligado; logo após a pintura, pode não estar.
+  const avisaAoFechar = await page.evaluate(
+    () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+  );
+  await page.getByRole("button", { name: "Conta de Admin teste", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Sair da conta", exact: true }).click();
+  return {
+    avisaAoFechar,
+    confirmacao: page.getByRole("alertdialog", { name: "Há alterações não salvas" }),
+    pedidosDeSaida: () => pedidosDeSaida,
+  };
+}
+
+it("protege o rascunho da sessão atual antes de montar a Chamada", async () => {
   const page = await novaPagina(390);
   try {
-    await page.addInitScript(() => {
-      sessionStorage.setItem(
-        `frequencia:rascunho:sessao:teste:${"H".repeat(43)}:2026-03-10:turma-0`,
-        '{"versao":3,"faltas":[]}',
-      );
-    });
-    await abrirRelatoriosDeTeste(page, "painel&sessao-teste");
-    await verificarTela(page.getByRole("group", { name: "Painel", exact: true })).toBeVisible();
-    const resultado = await page.evaluate(() => {
-      const bloqueiaSaida = () =>
-        !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-      const outraSessao = bloqueiaSaida();
-      const chave = `frequencia:rascunho:sessao:teste:${"G".repeat(43)}:2026-03-10:turma-0`;
-      sessionStorage.setItem(chave, "inválido");
-      const ilegivel = bloqueiaSaida();
-      sessionStorage.setItem(chave, '{"versao":3,"faltas":[]}');
-      const propriaSessao = bloqueiaSaida();
-      sessionStorage.removeItem(chave);
-      return { outraSessao, ilegivel, propriaSessao, aposRemover: bloqueiaSaida() };
-    });
-    expect(resultado).toEqual({
-      outraSessao: false,
-      ilegivel: false,
-      propriaSessao: true,
-      aposRemover: false,
-    });
-    await verificarTela(
-      page.locator('[data-pager="principal"] > section[aria-label="Chamada"]'),
-    ).not.toBeAttached();
-    await page.evaluate(() => {
-      sessionStorage.setItem(
-        `frequencia:rascunho:sessao:teste:${"G".repeat(43)}:2026-03-10:turma-0`,
-        '{"versao":3,"faltas":[]}',
-      );
-    });
-    let pedidosDeSaida = 0;
-    await page.route("**/api/auth/sair", (rota) => {
-      pedidosDeSaida++;
-      return rota.fulfill({ json: { ok: true } });
-    });
-    await abrirFolhaMais(page);
-    await page.getByRole("button", { name: "Conta de Admin teste", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Sair da conta", exact: true }).click();
-    const confirmacao = page.getByRole("alertdialog", { name: "Há alterações não salvas" });
+    const { avisaAoFechar, confirmacao, pedidosDeSaida } = await sairComRascunho(page);
+    expect(avisaAoFechar).toBe(true);
     await verificarTela(confirmacao).toBeVisible();
     await confirmacao.getByRole("button", { name: "Continuar aqui" }).click();
     await verificarTela(confirmacao).not.toBeAttached();
-    expect(pedidosDeSaida).toBe(0);
+    expect(pedidosDeSaida()).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
+
+it.each([
+  ["de outra sessão", { sessao: "H" }],
+  ["ilegível", { conteudo: "inválido" }],
+  ["de turma excluída", { turma: "turma-excluida" }],
+  ["de conta que perdeu o acesso à Chamada", { papel: "&consulta" }],
+])("a cópia %s, que nenhuma tela recupera, não segura a saída", async (_caso, copia) => {
+  const page = await novaPagina(390);
+  try {
+    const { avisaAoFechar, confirmacao, pedidosDeSaida } = await sairComRascunho(page, copia);
+    expect(avisaAoFechar).toBe(false);
+    await verificarTela.poll(pedidosDeSaida).toBe(1);
+    await verificarTela(confirmacao).not.toBeAttached();
   } finally {
     await page.close();
   }

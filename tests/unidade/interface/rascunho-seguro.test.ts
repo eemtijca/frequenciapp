@@ -89,23 +89,34 @@ describe("leitura do rascunho", () => {
 });
 
 describe("busca do rascunho guardado", () => {
+  const sessao = "R".repeat(43);
+  const turmas = [{ id: "turma" }];
+  const gravado = JSON.stringify(rascunho);
+  const buscar = () => localizarRascunho("conta", sessao, turmas);
+
   it("acha o dia e a turma, sem contar outra sessão nem cópia ilegível", () => {
     const { copias } = simularArmazenamento();
-    const buscar = () => localizarRascunho("conta", "R".repeat(43));
-    const gravado = JSON.stringify(rascunho);
     copias.set(chaveRascunho("conta", "S".repeat(43), "2026-11-20", "turma") ?? "", gravado);
-    copias.set(chaveRascunho("conta", "R".repeat(43), "2026-11-20", "turma") ?? "", "{");
+    copias.set(chaveRascunho("conta", sessao, "2026-11-20", "turma") ?? "", "{");
     expect(buscar()).toBeNull();
     copias.set(chave, gravado);
     expect(buscar()).toBe(chave);
     expect(alvoDoRascunho(chave)).toEqual({ dia: "2026-11-23", turmaId: "turma" });
   });
 
+  it("pula a cópia de turma excluída, sem esconder a que ainda abre", () => {
+    const { copias } = simularArmazenamento();
+    copias.set(chaveRascunho("conta", sessao, "2026-11-20", "excluida") ?? "", gravado);
+    expect(buscar()).toBeNull();
+    copias.set(chave, gravado);
+    expect(buscar()).toBe(chave);
+  });
+
   it("não acha nada sem sessão ou com a leitura bloqueada", () => {
     const { copias } = simularArmazenamento({ getItem: recusar() });
-    copias.set(chave, JSON.stringify(rascunho));
-    expect(localizarRascunho("conta", undefined)).toBeNull();
-    expect(localizarRascunho("conta", "R".repeat(43))).toBeNull();
+    copias.set(chave, gravado);
+    expect(localizarRascunho("conta", undefined, turmas)).toBeNull();
+    expect(buscar()).toBeNull();
   });
 });
 

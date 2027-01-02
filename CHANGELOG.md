@@ -236,6 +236,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 ### Corrigido
 
 - Ao recarregar a página com uma chamada por salvar, a Chamada volta ao dia e à turma do rascunho, em vez de abrir na primeira turma.
+- O rascunho de uma turma excluída, ou de uma conta que perdeu o acesso à Chamada, não pede mais confirmação ao fechar a página nem ao sair da conta, porque nenhuma tela consegue abri-lo.
 - O ponto de alterações não salvas, em Mais, em Abrir menu e no menu lateral, não some mais quando a página é recarregada em outra tela com uma chamada por salvar.
 - Nas listas com busca, como a de alunos em Saídas, o destaque e a rolagem não voltam mais ao topo sozinhos logo depois de abrir ou filtrar.
 - Ao rolar a Chamada, o alerta de faltas passa por trás da contagem e da barra de salvar, em vez de cobrir os botões Resumo e Editar.

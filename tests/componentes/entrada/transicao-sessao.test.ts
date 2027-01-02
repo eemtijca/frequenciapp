@@ -422,6 +422,12 @@ it("só recupera e protege o rascunho da Chamada na sessão que o criou", async 
     await esperar.poll(bloqueiaSaida).toBe(true);
     await recarregarChamada();
     await esperar(marca).toHaveAttribute("aria-pressed", "true");
+
+    await pagina.getByRole("button", { name: "Descartar", exact: true }).click();
+    const descartar = pagina.getByRole("alertdialog", { name: "Descartar as alterações?" });
+    await descartar.getByRole("button", { name: "Descartar", exact: true }).click();
+    await esperar(marca).toHaveAttribute("aria-pressed", "false");
+    await esperar.poll(bloqueiaSaida).toBe(false);
   });
   // As três fronteiras de sessão são verificadas em documentos novos, sem cache HTTP.
 }, 120_000);

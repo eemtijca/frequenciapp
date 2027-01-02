@@ -285,21 +285,6 @@ export default function Aplicacao({
   const [alvoParcial, setAlvoParcial] = useState<DestinoNavegacao["alvoParcial"]>();
   const [pendencias, setPendencias] = useState<Visao[]>([]);
   const [configuracaoPendente, setConfiguracaoPendente] = useState(false);
-  // Depois de recarregar, a cópia guardada na aba diz que há rascunho antes de a Chamada montar, e
-  // em que dia e turma ela abre. Dispensa inscrição: salvar e descartar também mudam `pendencias`,
-  // e cada desenho relê o valor.
-  const chaveGuardada = useSyncExternalStore(
-    semInscricao,
-    () => localizarRascunho(usuario.id, referenciaSessao),
-    () => null,
-  );
-  const alvoGuardado = useMemo(() => {
-    const guardado = chaveGuardada && alvoDoRascunho(chaveGuardada);
-    // Sem a turma no cadastro, não há tela que recupere a cópia.
-    return guardado && turmas.some((turma) => turma.id === guardado.turmaId) ? guardado : null;
-  }, [chaveGuardada, turmas]);
-  const rascunhoChamada = pendencias.includes("chamada") || alvoGuardado !== null;
-  const comPendencia = pendencias.length > 0 || configuracaoPendente || rascunhoChamada;
   const [saidaComPendencia, setSaidaComPendencia] = useState(false);
   const [navegacaoPendente, setNavegacaoPendente] = useState<DestinoNavegacao | null>(null);
   // Navegação aberta por cima da tela do celular: a folha Mais ou o menu lateral.
@@ -387,6 +372,21 @@ export default function Aplicacao({
     podePlanejar,
     somenteConsulta,
   ]);
+  // Depois de recarregar, a cópia guardada na aba diz que há rascunho antes de a Chamada montar, e
+  // em que dia e turma ela abre. Sem acesso à Chamada, nenhuma tela a recupera. Dispensa inscrição:
+  // salvar e descartar também mudam `pendencias`, e cada desenho relê o valor.
+  const chaveGuardada = useSyncExternalStore(
+    semInscricao,
+    () =>
+      visoes.includes("chamada") ? localizarRascunho(usuario.id, referenciaSessao, turmas) : null,
+    () => null,
+  );
+  const alvoGuardado = useMemo(
+    () => (chaveGuardada ? alvoDoRascunho(chaveGuardada) : null),
+    [chaveGuardada],
+  );
+  const rascunhoChamada = pendencias.includes("chamada") || alvoGuardado !== null;
+  const comPendencia = pendencias.length > 0 || configuracaoPendente || rascunhoChamada;
   const emConfigAtiva = visao === "gestao" && emConfiguracoes;
   function tituloDaVisao(alvoVisao: Visao): string {
     if (alvoVisao === "relatorios") return CATALOGO_RELATORIOS[destinoRelatorios].titulo;
@@ -814,14 +814,9 @@ export default function Aplicacao({
 
   useEffect(() => {
     function avisarSaida(evento: BeforeUnloadEvent) {
-      if (
-        pendencias.length > 0 ||
-        configuracaoPendente ||
-        localizarRascunho(usuario.id, referenciaSessao)
-      ) {
-        evento.preventDefault();
-        evento.returnValue = "";
-      }
+      if (!comPendencia) return;
+      evento.preventDefault();
+      evento.returnValue = "";
     }
     function aoFicarOffline() {
       setOffline(true);
@@ -837,7 +832,7 @@ export default function Aplicacao({
       window.removeEventListener("offline", aoFicarOffline);
       window.removeEventListener("online", aoFicarOnline);
     };
-  }, [pendencias, configuracaoPendente, usuario.id, referenciaSessao]);
+  }, [comPendencia]);
 
   const { saindo, sair: executarSaida } = useSaidaSessao();
 
@@ -1033,12 +1028,7 @@ export default function Aplicacao({
     if (acao === "notificacoes") setNotificacoesAbertas(true);
     else if (acao === "senha") setSenhaAberta(true);
     else if (acao === "sobre") setSobreAberto(true);
-    else if (
-      pendencias.length > 0 ||
-      configuracaoPendente ||
-      localizarRascunho(usuario.id, referenciaSessao)
-    )
-      setSaidaComPendencia(true);
+    else if (comPendencia) setSaidaComPendencia(true);
     else void executarSaida();
   }
 
